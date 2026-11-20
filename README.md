@@ -77,6 +77,19 @@ no further than that.
   then the robots in its way. `blockedBy` on the robot lists them too.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
+## Faults (motor / wheel failure)
+`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the robot panel's **Faults** fields.
+- **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
+  motor 50 % and wheel 50 % means a quarter of its speed.
+- **100 %:** it cannot move.
+  - It stops where it is (state Error). Its job stays on hold (Waiting) with a note saying why.
+  - Other robots keep out of its way and wait for it.
+  - `robot:start`, `robot:stop`, `robot:move` and `robot:navigate` are refused. `task:cancel` and
+    `robot:emergency-stop` still work, and it can still be dragged by hand.
+- **Lower or clear the fault** (severity 0): it carries on by itself with what it was doing, at the speed the
+  faults still allow.
+- The map shows an amber `!` on a slowed robot and a red `!` on one that cannot move. `sim:reset` clears all faults.
+
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.
 - A robot with no job just moves there, and that becomes its start point for `sim:reset`.

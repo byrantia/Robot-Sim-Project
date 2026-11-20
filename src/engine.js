@@ -6,6 +6,7 @@ const { planRoute, planDetour } = require('./planner');
 const { advance, routeLength, firstBlock, blocks, edgeDist, distToPath, entry, norm, ROBOT_RADIUS, STOP_GAP, SLOW_FACTOR, TURN_RATE } = require('./simulation');
 const { TrafficManager, SAFE_DIST, RESUME_GAP, polyline, nearest, pathGap, corridorMap } = require('./traffic');
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+const FAULTS = ['motor', 'wheel'];   // physical faults robot:fault can set (severity 0-100 %)
 const clone = (o) => structuredClone(o);
 const DONE_SECONDS = 2;    // a robot stays Completed this long after reaching its destination, then goes Idle
 const DECIDE_SECONDS = 1;  // after stopping for an obstacle, the robot waits this long before trying a reroute
@@ -25,6 +26,7 @@ class Engine extends EventEmitter {
     this.motion = new Map();   // robotID -> movement bookkeeping while it drives a route, or { idleIn } after it arrives
     this.robotSeq = 0; this.taskSeq = 0;
     this.traffic = new TrafficManager(); this.trafficSeq = 0;   // multi-robot path reservations (see traffic.js)
+    this.broken = new Map();   // robotID -> { state, status }: a fault stops it (Error); what it was doing before
   }
   snapshot() { return [...this.robots.values()].map(clone); }
   taskList() { return [...this.tasks.values()].map(clone); }
@@ -60,9 +62,9 @@ class Engine extends EventEmitter {
 
   // reset(true) also forgets the robots (used when a new nav graph replaces the environment)
   reset(forgetRobots = false) {
-    this.tasks.clear(); this.taskSeq = 0; this.motion.clear();
+    this.tasks.clear(); this.taskSeq = 0; this.motion.clear(); this.broken.clear();
     if (forgetRobots) { this.robots.clear(); this.starts.clear(); this.robotSeq = 0; }
-    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false });
+    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0 } });
     this.emit('sim:state', 'reset'); this.emit('robots:snapshot', this.snapshot());
     return ok();
   }
@@ -87,6 +89,7 @@ class Engine extends EventEmitter {
       sensorRange: p.sensorRange ?? 2, maxDetour: p.maxDetour ?? 5, blockedBy: [],
       activeMove: null,   // the robot:move command it is carrying out: { command, distance | angle, done }
       stopped: false,     // paused by robot:stop (holds its task or move until robot:start)
+      faults: { motor: 0, wheel: 0 },   // physical faults, % (robot:fault): slower, and at 100 it cannot move
     };
     this.robots.set(id, r);
     this.starts.set(id, { level: r.level, position: clone(r.position), orientation: r.orientation });
@@ -119,7 +122,7 @@ class Engine extends EventEmitter {
   deleteRobot(p) {
     const [r, e] = this._find(p); if (e) return e;
     if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has a task. Stop it first (robot:emergency-stop).`);
-    this.robots.delete(r.robotID); this.starts.delete(r.robotID); this.motion.delete(r.robotID);
+    this.robots.delete(r.robotID); this.starts.delete(r.robotID); this.motion.delete(r.robotID); this.broken.delete(r.robotID);
     // its tasks go with it, so none are left pointing at a robot that no longer exists
     for (const t of [...this.tasks.values()]) if (t.robotID === r.robotID) {
       this.tasks.delete(t.taskID); this.emit('task:removed', { taskID: t.taskID, robotID: r.robotID });
@@ -131,6 +134,7 @@ class Engine extends EventEmitter {
   // Otherwise clears an Error state (or a finished Completed one) so the robot can take a task again.
   startRobot(p) {
     const [r, e] = this._find(p); if (e) return e;
+    if (this.broken.has(r.robotID)) return this._cannotMove(r);
     const m = this.motion.get(r.robotID);
     if (r.stopped && m && m.stopped) {
       const t = this.tasks.get(r.activeTask), was = m.stopped;
@@ -152,6 +156,7 @@ class Engine extends EventEmitter {
     const m = this.motion.get(r.robotID);
     if (!m || !(r.activeTask || r.activeMove)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has no task or move to stop.`);
     if (r.stopped) return ok(clone(r));
+    if (this.broken.has(r.robotID)) return this._cannotMove(r);
     const t = this.tasks.get(r.activeTask);
     m.stopped = { state: r.state, status: t ? t.status : null };
     r.stopped = true; r.state = 'Paused';
@@ -170,7 +175,8 @@ class Engine extends EventEmitter {
     this._pushTask(t);
     const r = this.robots.get(t.robotID);
     if (r && r.activeTask === t.taskID) {
-      Object.assign(r, { activeTask: null, state: 'Idle', route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], stopped: false });
+      Object.assign(r, { activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], stopped: false });
+      this._setState(r, 'Idle', null);   // a broken robot stays in Error until its fault is cleared
       this.motion.delete(r.robotID);
       this._pushRobot(r);
     }
@@ -183,9 +189,47 @@ class Engine extends EventEmitter {
       Object.assign(t, { status: 'Failed', outcome: 'Not reached. Emergency stop.', error: { failureCode: C.EMERGENCY_STOP, failureMessage: 'Emergency stop' } });
       this._pushTask(t);
     }
-    r.activeTask = null; r.state = 'Error'; r.route = []; r.routeIndex = 0; r.routeProgress = 0; r.blockedBy = []; r.activeMove = null; r.stopped = false; this.motion.delete(r.robotID);
+    r.activeTask = null; this._setState(r, 'Error', null); r.route = []; r.routeIndex = 0; r.routeProgress = 0; r.blockedBy = []; r.activeMove = null; r.stopped = false; this.motion.delete(r.robotID);
     this._pushRobot(r);
     return ok(clone(r));
+  }
+  // Physical faults (robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }), to test how the fleet copes.
+  // A fault slows the robot: it drives and turns at (1 - severity / 100) of its normal rate, and faults multiply
+  // (motor 50 and wheel 50: a quarter). At 100 it cannot move at all. It then stops where it is (Error), keeping its
+  // task (Waiting) or move, and others keep out of its way and wait for it. Lower or clear the fault (severity 0)
+  // and it carries on by itself. While it cannot move, robot:start / robot:stop / robot:move are refused;
+  // task:cancel and robot:emergency-stop still work, and it can still be moved by hand (robot:localize).
+  setFault(p) {
+    const [r, e] = this._find(p); if (e) return e;
+    if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(' or ')}.`);
+    if (!(isNum(p.severity) && p.severity >= 0 && p.severity <= 100)) return fail(C.INVALID, 'severity must be a number from 0 (no fault) to 100 (cannot move).');
+    r.faults[p.type] = p.severity;
+    const t = r.activeTask && this.tasks.get(r.activeTask), health = this._health(r), id = r.robotID;
+    if (health <= 0 && !this.broken.has(id)) {   // breaks down: stops where it is
+      this.broken.set(id, { state: r.state, status: t ? t.status : null });
+      r.state = 'Error';
+      if (t) { t.status = 'Waiting'; t.note = `${this._faultText(r)}: it cannot move. Lower or clear the fault (robot:fault) to carry on.`; }
+    } else if (health > 0 && this.broken.has(id)) {   // can move again: back to what it was doing
+      const was = this.broken.get(id);
+      this.broken.delete(id);
+      r.state = was.state;
+      if (t) { t.status = was.status || t.status; t.note = health < 1 ? `${this._faultText(r)}: carrying on at ${Math.round(health * 100)}% speed.` : 'Fault cleared: carrying on.'; }
+    } else if (t && health > 0) t.note = health < 1 ? `${this._faultText(r)}: driving at ${Math.round(health * 100)}% speed.` : 'Fault cleared.';
+    if (t) this._pushTask(t);
+    this._pushRobot(r);
+    return ok(clone(r));
+  }
+  // how much of its normal speed (and turn rate) the robot has with its faults: 1 healthy, 0 cannot move
+  _health(r) { return FAULTS.reduce((h, k) => h * (1 - (r.faults[k] || 0) / 100), 1); }
+  _faultText(r) {
+    const list = FAULTS.filter((k) => r.faults[k] > 0).map((k) => `${k} fault ${r.faults[k]}%`).join(', ');
+    return list ? list[0].toUpperCase() + list.slice(1) : 'No fault';
+  }
+  _cannotMove(r) { return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} cannot move (${this._faultText(r)}). Lower or clear the fault first (robot:fault).`); }
+  // Sets the robot's state, or, while a fault stops it, what it goes back to once the fault is cleared.
+  _setState(r, state, status) {
+    const was = this.broken.get(r.robotID);
+    if (was) Object.assign(was, { state, status }); else r.state = state;
   }
   // Position and planned path (draft 8.3).
   robotPosition(p) { const [r, e] = this._find(p); return e || ok({ robotID: r.robotID, level: r.level, position: clone(r.position), orientation: r.orientation }); }
@@ -213,7 +257,7 @@ class Engine extends EventEmitter {
   _carry(r, p) {
     const m = this.motion.get(r.robotID), t = this.tasks.get(r.activeTask);
     if (!m || !t || m.idleIn !== undefined) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is finishing ${r.activeTask}.`);
-    if (!r.stopped && !['Waiting', 'Stuck'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state} on ${r.activeTask}. Pause it (robot:stop) to move it by hand.`);
+    if (!r.stopped && !this.broken.has(r.robotID) && !['Waiting', 'Stuck'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state} on ${r.activeTask}. Pause it (robot:stop) to move it by hand.`);
     if (m.lift != null) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is in a lift.`);
     const level = p.level ?? r.level, at = { level, x: p.position.x, y: p.position.y };
     // its route on from there (it must have one, or it is not moved)
@@ -229,6 +273,7 @@ class Engine extends EventEmitter {
     const note = `Moved by hand to (${at.x.toFixed(2)}, ${at.y.toFixed(2)}). Route planned again from there.`;
     t.steps = plan.steps; t.note = note;
     if (r.stopped) Object.assign(m.stopped, { state: 'Moving', status: 'Running' });   // still paused: carries on when resumed
+    else if (this.broken.has(r.robotID)) Object.assign(this.broken.get(r.robotID), { state: 'Moving', status: 'Running' });   // still broken
     else { r.state = 'Moving'; t.status = 'Running'; }
     this._pushTask(t); this._pushRobot(r);
     return ok(clone(r));
@@ -269,6 +314,7 @@ class Engine extends EventEmitter {
     if (t.status !== 'Queued') return fail(C.INVALID, `${t.taskID} is ${t.status}: only a Queued task can be started.`);
     if (t.robotID && t.robotID !== r.robotID) return fail(C.INVALID, `${t.taskID} is reserved for ${t.robotID}.`);
     if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} already has ${r.activeTask}. One task at a time.`);
+    if (this.broken.has(r.robotID)) return this._cannotMove(r);
     if (r.state !== 'Idle' && r.state !== 'Completed') return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}. It must be Idle to start a task.`);
     if (!this.nav) return fail(C.NO_NAV_GRAPH, 'Import a nav graph first.');
     // the lift only matters when the route changes level; it must also serve the robot's level
@@ -302,7 +348,7 @@ class Engine extends EventEmitter {
   tick(dt) {
     const grants = this._trafficPlan();
     for (const [id, m] of this.motion) {
-      if (m.stopped) continue;   // paused by robot:stop
+      if (m.stopped || this.broken.has(id)) continue;   // paused by robot:stop, or a fault stops it
       const r = this.robots.get(id);
       if (!r) { this.motion.delete(id); continue; }
       if (m.move) { this._stepMove(r, m, dt); continue; }
@@ -322,7 +368,7 @@ class Engine extends EventEmitter {
       const block = firstBlock(r, obs);
       if (this._avoid(r, m, t, block, dt, g.allow)) continue;
       const near = obs.some((o) => edgeDist(r, o) <= r.sensorRange + 1e-6);   // something in sensor range: slow down
-      if (advance(r, m, dt, Math.min(block ? block.at : Infinity, g.allow), near ? SLOW_FACTOR : 1, (p) => this._exitClear(r, p))) {
+      if (advance(r, m, dt, Math.min(block ? block.at : Infinity, g.allow), near ? SLOW_FACTOR : 1, (p) => this._exitClear(r, p), this._health(r))) {
         if (m.evade) { this._live(r); continue; }   // reached the node it made way to, not its destination
         if (t) Object.assign(t, { status: 'Completed', outcome: `Reached ${t.destination} on ${t.level}.` });
         r.state = 'Completed'; r.activeTask = null; r.blockedBy = [];
@@ -341,13 +387,14 @@ class Engine extends EventEmitter {
   _trafficPlan() {
     const list = [];
     for (const r of this.robots.values()) {
-      const m = this.motion.get(r.robotID), e = { id: r.robotID, level: r.level, x: r.position.x, y: r.position.y, prio: Infinity, speed: r.speed, path: null, held: 0 };
+      const m = this.motion.get(r.robotID), e = { id: r.robotID, level: r.level, x: r.position.x, y: r.position.y, prio: Infinity, speed: r.speed * this._health(r), path: null, held: 0 };
+      const still = m && (m.stopped || this.broken.has(r.robotID));   // paused, or a fault stops it
       const onTask = m && m.prio && r.activeTask && m.idleIn === undefined;
       const path = [{ x: r.position.x, y: r.position.y }];
       if (onTask) for (let i = r.routeIndex; i < r.route.length && r.route[i].level === r.level; i++) path.push(r.route[i]);
-      if (onTask && !m.stopped) Object.assign(e, { prio: m.prio, path, held: m.claim && m.claim.route === r.route ? m.claim.end - m.travelled : 0 });
+      if (onTask && !still) Object.assign(e, { prio: m.prio, path, held: m.claim && m.claim.route === r.route ? m.claim.end - m.travelled : 0 });
       else if (m) m.claim = null;   // paused: it gives up its reservation until it resumes ...
-      if (onTask && m.stopped) Object.assign(e, { path, paused: true });   // ... but others keep out of its way
+      if (onTask && still) Object.assign(e, { path, paused: true });   // ... but others keep out of its way
       if (onTask) e.corridors = this._corridors(r);   // a paused robot still holds the corridor it is in
       list.push(e);
     }
@@ -456,7 +503,7 @@ class Engine extends EventEmitter {
   // A deadlock ring through robot r: following who waits for whom (robots on jobs, waiting for traffic), it gets back
   // to r. Returns { members, blockers } (every robot in the ring, and the ones r itself waits for), or null.
   _ring(r) {
-    const waits = (o) => { const om = this.motion.get(o.robotID); return om && om.prio && om.traffic ? om.traffic.by : null; };
+    const waits = (o) => { const om = this.motion.get(o.robotID); return om && om.prio && om.traffic && !this.broken.has(o.robotID) ? om.traffic.by : null; };
     const blockers = [], members = new Map();
     for (const id of waits(r) || []) {
       const seen = new Set([id]), queue = [id];
@@ -485,6 +532,7 @@ class Engine extends EventEmitter {
       if (r.activeMove) this._endMove(r);
       return ok(clone(r));
     }
+    if (this.broken.has(r.robotID)) return this._cannotMove(r);
     if (r.state === 'Error') return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is in Error. Clear it with robot:start first.`);
     if (cmd === 'rotate' && !(isNum(p.angle) && p.angle !== 0)) return fail(C.INVALID, 'angle must be a number of degrees, not 0 (+ turns left, - turns right).');
     if (cmd !== 'rotate' && !(isNum(p.distance) && p.distance > 0)) return fail(C.INVALID, 'distance must be a number of metres above 0.');
@@ -500,13 +548,13 @@ class Engine extends EventEmitter {
   _stepMove(r, m, dt) {
     const mv = m.move;
     if (mv.command === 'rotate') {
-      const turn = Math.min(Math.abs(mv.angle) - mv.done, TURN_RATE * dt);
+      const turn = Math.min(Math.abs(mv.angle) - mv.done, TURN_RATE * this._health(r) * dt);
       r.orientation = norm(r.orientation + Math.sign(mv.angle) * turn); mv.done += turn;
       if (mv.done >= Math.abs(mv.angle) - 1e-9) return this._endMove(r);
       return this._live(r);
     }
     const a = r.orientation * Math.PI / 180, s = mv.command === 'backward' ? -1 : 1, ux = Math.cos(a) * s, uy = Math.sin(a) * s;
-    const step = Math.min(r.speed * dt, mv.distance - mv.done), from = { x: r.position.x, y: r.position.y };
+    const step = Math.min(r.speed * this._health(r) * dt, mv.distance - mv.done), from = { x: r.position.x, y: r.position.y };
     const to = { x: from.x + ux * step, y: from.y + uy * step };
     let go = step, hit = null;
     // other robots count as obstacles too: it stops SAFE_DIST (centre to centre) short of them
@@ -537,7 +585,8 @@ class Engine extends EventEmitter {
   }
   _endMove(r) {
     this.motion.delete(r.robotID);
-    Object.assign(r, { activeMove: null, state: 'Idle', stopped: false });
+    Object.assign(r, { activeMove: null, stopped: false });
+    this._setState(r, 'Idle', null);
     this._pushRobot(r);
   }
   _live(r) {
@@ -567,7 +616,7 @@ class Engine extends EventEmitter {
     }
     if (a.phase !== 'deciding') a.failedFor += dt;
     if (a.phase === 'approach') {
-      if (block.at > 1e-6) { advance(r, m, dt, Math.min(block.at, cap), SLOW_FACTOR); this._live(r); return true; }
+      if (block.at > 1e-6) { advance(r, m, dt, Math.min(block.at, cap), SLOW_FACTOR, undefined, this._health(r)); this._live(r); return true; }
       Object.assign(a, { phase: 'waiting', timer: RETRY_SECONDS });
       this._obstacleEvent(r, t, 'wait', block.o, `Waiting at ${block.o.obstacleID}: ${a.why}.`);
       return true;

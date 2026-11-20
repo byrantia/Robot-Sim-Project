@@ -119,11 +119,16 @@
   robotChanged = function (r, fields) {
     call('robot:configure', { robotID: r.robotID, fields }).then((res) => { if (!res.success) fail(r, res); });
   };
-  // After an emergency stop the robot is in Error until it is started again.
+  // Faults set in the panel go to the server (robot:fault); its robot:update brings the result back.
+  robotFault = function (r, type, severity) {
+    call('robot:fault', { robotID: r.robotID, type, severity }).then((res) => { if (!res.success) fail(r, res); });
+  };
+  // After an emergency stop the robot is in Error until it is started again. (Not while a fault stops it: that is
+  // cleared in Faults.)
   const _panel = taskPanel;
   taskPanel = function (rs, r) {
     _panel(rs, r);
-    if (r.state !== 'Error') return;
+    if (r.state !== 'Error' || robotHealth(r) <= 0) return;
     const b = el('button', 'Clear error (robot:start)');
     b.onclick = async () => { const res = await call('robot:start', { robotID: r.robotID }); if (!res.success) fail(r, res); };
     rs.append(b);

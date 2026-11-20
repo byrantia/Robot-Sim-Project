@@ -323,6 +323,14 @@ function drawRobots(L,c){
       ctx.globalAlpha=blocked?0.9:0.6; ctx.lineWidth=blocked?2:1.5; ctx.setLineDash([5,5]); ctx.stroke(); ctx.restore();
     }
     const [x,y]=one(r.position,r.orientation,STATE_COLOR[r.state],1);
+    const hp=robotHealth(r);
+    if(hp<1){   // a motor / wheel fault: amber while it is only slower, red when it cannot move
+      ctx.save(); const bx=x+rad*0.75, by=y-rad*0.75;
+      ctx.fillStyle=hp<=0?css('--err'):'#d97706'; ctx.strokeStyle=c.bg; ctx.lineWidth=2;
+      ctx.beginPath(); ctx.arc(bx,by,7,0,7); ctx.fill(); ctx.stroke();
+      ctx.fillStyle='#fff'; ctx.font='bold 11px system-ui,sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle'; ctx.fillText('!',bx,by+0.5);
+      ctx.restore();
+    }
     if(r===S.robot){ctx.strokeStyle=c.sel;ctx.lineWidth=2.5;ctx.beginPath();ctx.arc(x,y,rad+4,0,7);ctx.stroke()}
     ctx.lineWidth=3; ctx.strokeStyle=c.bg; ctx.strokeText(r.name,x+rad+6,y); ctx.fillStyle=c.ink; ctx.fillText(r.name,x+rad+6,y);
   }
@@ -462,7 +470,7 @@ function addRobot(x,y){
   const id='robot_'+(++robotSeq), d=S.draft;
   const r={robotID:id,name:d.name.trim()||'Robot '+robotSeq,state:'Idle',level:lvl().name,position:{x,y,z:lvl().z},
     orientation:Number.isFinite(+d.orientation)?+d.orientation:0,speed:+d.speed>0?+d.speed:0.5,activeTask:null,route:[],routeProgress:0,color:nextColor(),
-    sensorRange:+d.sensorRange>0?+d.sensorRange:2,maxDetour:+d.maxDetour>=0&&d.maxDetour!==''?+d.maxDetour:5,blockedBy:[]};
+    sensorRange:+d.sensorRange>0?+d.sensorRange:2,maxDetour:+d.maxDetour>=0&&d.maxDetour!==''?+d.maxDetour:5,blockedBy:[],faults:{motor:0,wheel:0}};
   S.robots.push(r); S.robot=r; S.placing=false; S.ghost=null; d.name='';
   return r;
 }
@@ -504,6 +512,19 @@ function assignTask(r,node,levelName,lift){
 function robotMoved(r){const t=taskOf(r);if(t)planTask(r,t)}
 // A robot setting was changed in the panel (api.js sends it to the server).
 function robotChanged(r,fields){}
+// Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
+// multiply); at 100% it cannot move. Here it only marks the robot; api.js sends it to the server.
+function robotFault(r,type,severity){r.faults=r.faults||{motor:0,wheel:0};r.faults[type]=severity}
+function robotHealth(r){const f=r.faults||{};return (1-(f.motor||0)/100)*(1-(f.wheel||0)/100)}
+function faultUI(rs,r){
+  rs.append(el('p','Faults (robot:fault)','sub'));
+  const f=r.faults||{motor:0,wheel:0};
+  for(const [k,label] of [['motor','Motor fault (%)'],['wheel','Wheel fault (%)']])
+    field(rs,label,f[k]||0,'number',v=>{if(v!==''&&+v>=0&&+v<=100)robotFault(r,k,+v)},{min:0,max:100,step:10},true);
+  const h=robotHealth(r);
+  rs.append(el('p',h<=0?'Cannot move. Lower a fault below 100% and it carries on by itself.'
+    :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
+}
 // Low-level move (requirements draft 8.3 robot:move). Here it happens at once; api.js sends it to the server,
 // which drives the robot there over time. amount: metres for forward / backward, degrees for rotate (+ left, - right).
 function moveRobot(r,command,amount){
@@ -586,6 +607,7 @@ function robotsUI(a){
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
   field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
+  faultUI(rs,r);
   const d=el('dl');
   for(const [k,v] of [['ID',r.robotID],['State',r.stopped&&r.state!=='Paused'?r.state+' (stopped)':r.state],['Level',r.level],['Position',`${r.position.x.toFixed(3)}, ${r.position.y.toFixed(3)}`],['Route progress',Math.round(r.routeProgress*100)+'%'],...(r.blockedBy&&r.blockedBy.length?[['Blocked by',r.blockedBy.join(', ')]]:[])]) d.append(el('dt',k),el('dd',v));
   rs.append(d, el('p',taskOf(r)?'On a task: while it is Waiting, Stuck or Paused you can drag it out of the way by hand. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));

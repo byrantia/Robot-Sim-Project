@@ -57,6 +57,7 @@ const handlers = {
   'robot:localize': (p) => engine.localize(p),
   'robot:move': (p) => engine.moveRobot(p),
   'robot:stop': (p) => engine.stopRobot(p),
+  'robot:fault': (p) => engine.setFault(p),          // { robotID, type: motor | wheel, severity: 0-100 }: slower; 100 = cannot move
   'task:cancel': (p) => engine.cancelTask(p),
   'robot:obstacles': (p) => engine.robotObstacles(p),
   'obstacle:add': (p) => engine.addObstacle(p),

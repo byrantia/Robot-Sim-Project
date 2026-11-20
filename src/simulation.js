@@ -22,10 +22,11 @@ const edgeDist = (r, o) => Math.hypot(o.x - r.position.x, o.y - r.position.y) - 
 // maxDist caps how far it may drive this tick (to stop short of an obstacle); factor scales its speed (slow near obstacles).
 // Points on another level are reached by lift: the robot waits LIFT_SECONDS, then comes out at that point, once
 // canExit(point) says the way out is clear (it stays in the lift until then).
+// health (0-1, from its faults) scales both its driving speed and its turn rate; a lift ride takes as long.
 // Returns true once the last route point is reached.
-function advance(r, m, dt, maxDist = Infinity, factor = 1, canExit = () => true) {
+function advance(r, m, dt, maxDist = Infinity, factor = 1, canExit = () => true, health = 1) {
   let left = dt, allow = maxDist;
-  const speed = r.speed * factor;
+  const speed = r.speed * factor * health, turnRate = TURN_RATE * health;
   while (left > 0 && r.routeIndex < r.route.length) {
     const p = r.route[r.routeIndex];
     if (p.level !== r.level) {
@@ -41,8 +42,8 @@ function advance(r, m, dt, maxDist = Infinity, factor = 1, canExit = () => true)
     if (allow <= 1e-9) break;
     const turn = norm(Math.atan2(dy, dx) * 180 / Math.PI - r.orientation);
     if (Math.abs(turn) > 1e-6) {
-      if (Math.abs(turn) > TURN_RATE * left) { r.orientation = norm(r.orientation + Math.sign(turn) * TURN_RATE * left); left = 0; break; }
-      r.orientation = norm(r.orientation + turn); left -= Math.abs(turn) / TURN_RATE;
+      if (Math.abs(turn) > turnRate * left) { r.orientation = norm(r.orientation + Math.sign(turn) * turnRate * left); left = 0; break; }
+      r.orientation = norm(r.orientation + turn); left -= Math.abs(turn) / turnRate;
     }
     const step = Math.min(speed * left, allow);
     if (step >= d) { r.position.x = p.x; r.position.y = p.y; m.travelled += d; allow -= d; left -= d / speed; r.routeIndex++; }
