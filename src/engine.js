@@ -64,7 +64,7 @@ class Engine extends EventEmitter {
   reset(forgetRobots = false) {
     this.tasks.clear(); this.taskSeq = 0; this.motion.clear(); this.broken.clear();
     if (forgetRobots) { this.robots.clear(); this.starts.clear(); this.robotSeq = 0; }
-    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0 } });
+    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false } });
     this.emit('sim:state', 'reset'); this.emit('robots:snapshot', this.snapshot());
     return ok();
   }
@@ -89,7 +89,9 @@ class Engine extends EventEmitter {
       sensorRange: p.sensorRange ?? 2, maxDetour: p.maxDetour ?? 5, blockedBy: [],
       activeMove: null,   // the robot:move command it is carrying out: { command, distance | angle, done }
       stopped: false,     // paused by robot:stop (holds its task or move until robot:start)
-      faults: { motor: 0, wheel: 0 },   // physical faults, % (robot:fault): slower, and at 100 it cannot move
+      // physical faults (robot:fault): motor / wheel %: slower, and at 100 it cannot move; sensor: it cannot sense
+      // obstacles or walls, so it drives into them (Collision)
+      faults: { motor: 0, wheel: 0, sensor: false },
     };
     this.robots.set(id, r);
     this.starts.set(id, { level: r.level, position: clone(r.position), orientation: r.orientation });
@@ -136,6 +138,16 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
     const m = this.motion.get(r.robotID);
+    if (r.state === 'Collision') {   // carry on after a collision (with its task, if it had one)
+      const t = r.activeTask && this.tasks.get(r.activeTask);
+      r.blockedBy = [];
+      if (m && m.crash) {
+        m.crash = false; r.state = 'Moving';
+        if (t) { t.status = 'Running'; t.note = `Collision cleared (robot:start). Carrying on${r.faults.sensor ? ', still with a sensor fault' : ''}.`; this._pushTask(t); }
+      } else r.state = 'Idle';
+      this._pushRobot(r);
+      return ok(clone(r));
+    }
     if (r.stopped && m && m.stopped) {
       const t = this.tasks.get(r.activeTask), was = m.stopped;
       delete m.stopped;
@@ -157,6 +169,7 @@ class Engine extends EventEmitter {
     if (!m || !(r.activeTask || r.activeMove)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has no task or move to stop.`);
     if (r.stopped) return ok(clone(r));
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
+    if (r.state === 'Collision') return this._collided(r);
     const t = this.tasks.get(r.activeTask);
     m.stopped = { state: r.state, status: t ? t.status : null };
     r.stopped = true; r.state = 'Paused';
@@ -199,9 +212,13 @@ class Engine extends EventEmitter {
   // task (Waiting) or move, and others keep out of its way and wait for it. Lower or clear the fault (severity 0)
   // and it carries on by itself. While it cannot move, robot:start / robot:stop / robot:move are refused;
   // task:cancel and robot:emergency-stop still work, and it can still be moved by hand (robot:localize).
+  // Sensor fault (robot:fault { robotID, type: 'sensor', active: true | false }): the robot keeps moving but cannot
+  // sense obstacles or walls, so it does not slow down, stop or go round them: it drives into them and stops there
+  // (Collision, see _crash). active false: its sensors work again.
   setFault(p) {
     const [r, e] = this._find(p); if (e) return e;
-    if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(' or ')}.`);
+    if (p.type === 'sensor') return this._sensorFault(r, p);
+    if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(', ')} or sensor.`);
     if (!(isNum(p.severity) && p.severity >= 0 && p.severity <= 100)) return fail(C.INVALID, 'severity must be a number from 0 (no fault) to 100 (cannot move).');
     r.faults[p.type] = p.severity;
     const t = r.activeTask && this.tasks.get(r.activeTask), health = this._health(r), id = r.robotID;
@@ -221,9 +238,63 @@ class Engine extends EventEmitter {
   }
   // how much of its normal speed (and turn rate) the robot has with its faults: 1 healthy, 0 cannot move
   _health(r) { return FAULTS.reduce((h, k) => h * (1 - (r.faults[k] || 0) / 100), 1); }
+  _sensorFault(r, p) {
+    if (typeof p.active !== 'boolean') return fail(C.INVALID, 'active must be true (sensor fault) or false (sensors work).');
+    r.faults.sensor = p.active;
+    const m = this.motion.get(r.robotID), t = r.activeTask && this.tasks.get(r.activeTask);
+    if (p.active && m && m.avoid) {   // it no longer sees the obstacle it was stopped for: it drives on
+      m.avoid = null; r.blockedBy = [];
+      if (['Waiting', 'Stuck'].includes(r.state)) { r.state = 'Moving'; if (t) t.status = 'Running'; }
+    }
+    if (t) { t.note = p.active ? 'Sensor fault: it cannot sense obstacles or walls, and may drive into them.' : 'Sensor fault cleared: it senses obstacles and walls again.'; this._pushTask(t); }
+    this._pushRobot(r);
+    return ok(clone(r));
+  }
   _faultText(r) {
-    const list = FAULTS.filter((k) => r.faults[k] > 0).map((k) => `${k} fault ${r.faults[k]}%`).join(', ');
+    const list = [...FAULTS.filter((k) => r.faults[k] > 0).map((k) => `${k} fault ${r.faults[k]}%`), ...(r.faults.sensor ? ['sensor fault'] : [])].join(', ');
     return list ? list[0].toUpperCase() + list.slice(1) : 'No fault';
+  }
+  _collided(r) { return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has had a collision. Clear it with robot:start (it carries on), or move it by hand.`); }
+  // What a robot with a sensor fault will drive into within the next `reach` metres of its route: an obstacle (where
+  // its footprint touches it), or a wall off the nav graph's links (the links themselves are drivable, as for
+  // detours). Returns { at, type, id, what } or null.
+  _contactAhead(r, obs, reach) {
+    const b = firstBlock(r, obs, 0), limit = Math.min(b ? b.at : Infinity, reach + 0.05);
+    const w = this._wallAhead(r, limit);
+    if (w != null) return { at: w, type: 'wall', what: 'a wall' };
+    return b && b.at <= reach + 1e-6 ? { at: b.at, type: 'obstacle', id: b.o.obstacleID, what: b.o.obstacleID } : null;
+  }
+  // how far along its route ahead (up to limit) the robot's footprint first touches a wall, on the parts of the route
+  // that are not nav graph links (a detour, or the way back onto the graph); null if it does not
+  _wallAhead(r, limit) {
+    const occ = this.nav && this.nav.occupancy[r.level], g = this.nav && this.nav.graph[r.level];
+    if (!occ || !g) return null;
+    let d = 0, at = r.position;
+    for (let i = r.routeIndex; i < r.route.length && r.route[i].level === r.level && d <= limit; i++) {
+      const p = r.route[i], a = i > 0 && r.route[i - 1].level === r.level ? r.route[i - 1] : null;
+      const len = Math.hypot(p.x - at.x, p.y - at.y);
+      const link = a && a.nodeID && p.nodeID && (g.adj.get(a.nodeID) || []).includes(p.nodeID) && (i > r.routeIndex || r.routeIndex > 0);
+      if (!link) for (let s = 0; s <= len && d + s <= limit; s += 0.05) {
+        const f = len ? s / len : 0, x = at.x + (p.x - at.x) * f, y = at.y + (p.y - at.y) * f;
+        if (p.nodeID && Math.hypot(p.x - x, p.y - y) < ROBOT_RADIUS) continue;   // at a nav node: drivable too
+        if (!occ.free(x, y, ROBOT_RADIUS)) return d + s;
+      }
+      d += len; at = p;
+    }
+    return null;
+  }
+  // A robot with a sensor fault drove into something it could not sense: it stops there, touching it (Collision).
+  // A task stays on hold (Waiting) until robot:start (it carries on: with the sensor still broken and the thing
+  // still there, it hits it again), or it is moved by hand, or the task is cancelled. m: its task motion (null for
+  // robot:move, which ends).
+  _crash(r, m, t, hit) {
+    if (m) m.crash = true;
+    r.state = 'Collision'; r.blockedBy = hit.id ? [hit.id] : [];
+    const note = `Collision: it drove into ${hit.what} (sensor fault: it could not sense it). robot:start to carry on, or move it by hand.`;
+    if (t) { t.status = 'Waiting'; t.note = note; this._pushTask(t); }
+    this._pushRobot(r);
+    this.emit('collision:event', { robotIDs: [r.robotID, ...(hit.type === 'robot' ? [hit.id] : [])], type: hit.type,
+      obstacleIDs: hit.type === 'obstacle' ? [hit.id] : [], response: 'collision', message: note, level: r.level, position: clone(r.position) });
   }
   _cannotMove(r) { return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} cannot move (${this._faultText(r)}). Lower or clear the fault first (robot:fault).`); }
   // Sets the robot's state, or, while a fault stops it, what it goes back to once the fault is cleared.
@@ -257,7 +328,7 @@ class Engine extends EventEmitter {
   _carry(r, p) {
     const m = this.motion.get(r.robotID), t = this.tasks.get(r.activeTask);
     if (!m || !t || m.idleIn !== undefined) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is finishing ${r.activeTask}.`);
-    if (!r.stopped && !this.broken.has(r.robotID) && !['Waiting', 'Stuck'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state} on ${r.activeTask}. Pause it (robot:stop) to move it by hand.`);
+    if (!r.stopped && !this.broken.has(r.robotID) && !['Waiting', 'Stuck', 'Collision'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state} on ${r.activeTask}. Pause it (robot:stop) to move it by hand.`);
     if (m.lift != null) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is in a lift.`);
     const level = p.level ?? r.level, at = { level, x: p.position.x, y: p.position.y };
     // its route on from there (it must have one, or it is not moved)
@@ -268,7 +339,7 @@ class Engine extends EventEmitter {
     r.position = { x: at.x, y: at.y, z: this._z(level) ?? r.position.z };
     if (p.orientation !== undefined) r.orientation = p.orientation;
     Object.assign(r, { route: plan.route.map((q) => ({ ...q, z: this._z(q.level) })), routeIndex: 0, routeProgress: 0, blockedBy: [] });
-    Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, claim: null, evade: null,
+    Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, claim: null, evade: null, crash: false,
       planned: [{ level, x: at.x, y: at.y }, ...r.route] });
     const note = `Moved by hand to (${at.x.toFixed(2)}, ${at.y.toFixed(2)}). Route planned again from there.`;
     t.steps = plan.steps; t.note = note;
@@ -348,7 +419,7 @@ class Engine extends EventEmitter {
   tick(dt) {
     const grants = this._trafficPlan();
     for (const [id, m] of this.motion) {
-      if (m.stopped || this.broken.has(id)) continue;   // paused by robot:stop, or a fault stops it
+      if (m.stopped || m.crash || this.broken.has(id)) continue;   // paused by robot:stop, crashed, or a fault stops it
       const r = this.robots.get(id);
       if (!r) { this.motion.delete(id); continue; }
       if (m.move) { this._stepMove(r, m, dt); continue; }
@@ -364,11 +435,16 @@ class Engine extends EventEmitter {
         if (arrived && m.evade) continue;   // waiting at the node it made way to
       }
       if (this._yield(r, m, t, g, dt)) continue;                                // waiting for other robots
-      const obs = [...this.obstacles.values()].filter((o) => o.level === r.level);
-      const block = firstBlock(r, obs);
-      if (this._avoid(r, m, t, block, dt, g.allow)) continue;
-      const near = obs.some((o) => edgeDist(r, o) <= r.sensorRange + 1e-6);   // something in sensor range: slow down
-      if (advance(r, m, dt, Math.min(block ? block.at : Infinity, g.allow), near ? SLOW_FACTOR : 1, (p) => this._exitClear(r, p), this._health(r))) {
+      const obs = [...this.obstacles.values()].filter((o) => o.level === r.level), blind = r.faults.sensor;
+      if (blind && m.avoid) m.avoid = null;                                       // a sensor fault: it sees nothing
+      const block = blind ? null : firstBlock(r, obs);
+      if (!blind && this._avoid(r, m, t, block, dt, g.allow)) continue;
+      const near = !blind && obs.some((o) => edgeDist(r, o) <= r.sensorRange + 1e-6);   // something in sensor range: slow down
+      const hit = blind ? this._contactAhead(r, obs, r.speed * this._health(r) * dt) : null;   // what it will drive into
+      const went = m.travelled;
+      const done = advance(r, m, dt, Math.min(block ? block.at : Infinity, hit ? hit.at : Infinity, g.allow), near ? SLOW_FACTOR : 1, (p) => this._exitClear(r, p), this._health(r));
+      if (hit && m.travelled - went >= hit.at - 1e-6) { this._crash(r, m, t, hit); continue; }
+      if (done) {
         if (m.evade) { this._live(r); continue; }   // reached the node it made way to, not its destination
         if (t) Object.assign(t, { status: 'Completed', outcome: `Reached ${t.destination} on ${t.level}.` });
         r.state = 'Completed'; r.activeTask = null; r.blockedBy = [];
@@ -388,7 +464,7 @@ class Engine extends EventEmitter {
     const list = [];
     for (const r of this.robots.values()) {
       const m = this.motion.get(r.robotID), e = { id: r.robotID, level: r.level, x: r.position.x, y: r.position.y, prio: Infinity, speed: r.speed * this._health(r), path: null, held: 0 };
-      const still = m && (m.stopped || this.broken.has(r.robotID));   // paused, or a fault stops it
+      const still = m && (m.stopped || m.crash || this.broken.has(r.robotID));   // paused, crashed, or a fault stops it
       const onTask = m && m.prio && r.activeTask && m.idleIn === undefined;
       const path = [{ x: r.position.x, y: r.position.y }];
       if (onTask) for (let i = r.routeIndex; i < r.route.length && r.route[i].level === r.level; i++) path.push(r.route[i]);
@@ -503,7 +579,7 @@ class Engine extends EventEmitter {
   // A deadlock ring through robot r: following who waits for whom (robots on jobs, waiting for traffic), it gets back
   // to r. Returns { members, blockers } (every robot in the ring, and the ones r itself waits for), or null.
   _ring(r) {
-    const waits = (o) => { const om = this.motion.get(o.robotID); return om && om.prio && om.traffic && !this.broken.has(o.robotID) ? om.traffic.by : null; };
+    const waits = (o) => { const om = this.motion.get(o.robotID); return om && om.prio && om.traffic && !om.crash && !this.broken.has(o.robotID) ? om.traffic.by : null; };
     const blockers = [], members = new Map();
     for (const id of waits(r) || []) {
       const seen = new Set([id]), queue = [id];
@@ -534,6 +610,7 @@ class Engine extends EventEmitter {
     }
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
     if (r.state === 'Error') return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is in Error. Clear it with robot:start first.`);
+    if (r.state === 'Collision') return this._collided(r);
     if (cmd === 'rotate' && !(isNum(p.angle) && p.angle !== 0)) return fail(C.INVALID, 'angle must be a number of degrees, not 0 (+ turns left, - turns right).');
     if (cmd !== 'rotate' && !(isNum(p.distance) && p.distance > 0)) return fail(C.INVALID, 'distance must be a number of metres above 0.');
     const move = cmd === 'rotate' ? { command: cmd, angle: p.angle, done: 0 } : { command: cmd, distance: p.distance, done: 0 };
@@ -557,12 +634,14 @@ class Engine extends EventEmitter {
     const step = Math.min(r.speed * this._health(r) * dt, mv.distance - mv.done), from = { x: r.position.x, y: r.position.y };
     const to = { x: from.x + ux * step, y: from.y + uy * step };
     let go = step, hit = null;
-    // other robots count as obstacles too: it stops SAFE_DIST (centre to centre) short of them
+    // other robots count as obstacles too: it stops SAFE_DIST (centre to centre) short of them. With a sensor fault
+    // it senses none of it: it drives on until it touches something (Collision).
+    const blind = r.faults.sensor, gap = blind ? 0 : STOP_GAP;
     const robots = [...this.robots.values()].filter((o) => o !== r && o.level === r.level)
-      .map((o) => ({ robotID: o.robotID, level: o.level, x: o.position.x, y: o.position.y, radius: SAFE_DIST - ROBOT_RADIUS - STOP_GAP }));
+      .map((o) => ({ robotID: o.robotID, level: o.level, x: o.position.x, y: o.position.y, radius: blind ? ROBOT_RADIUS : SAFE_DIST - ROBOT_RADIUS - STOP_GAP }));
     for (const o of [...this.obstacles.values(), ...robots]) {
       if (o.level !== r.level || (o.x - from.x) * ux + (o.y - from.y) * uy <= 0) continue;   // behind it: moving away is fine
-      const d = entry(from, to, o, o.radius + ROBOT_RADIUS + STOP_GAP) * step;
+      const d = entry(from, to, o, o.radius + ROBOT_RADIUS + gap) * step;
       if (d < go - 1e-9) { go = d; hit = o; }
     }
     const occ = this.nav && this.nav.occupancy[r.level];
@@ -573,6 +652,11 @@ class Engine extends EventEmitter {
       }
     }
     r.position.x += ux * go; r.position.y += uy * go; mv.done += go;
+    if (hit && blind) {
+      this._endMove(r, true);
+      return this._crash(r, null, null, hit === 'wall' ? { type: 'wall', what: 'a wall' }
+        : { type: hit.robotID ? 'robot' : 'obstacle', id: hit.robotID || hit.obstacleID, what: hit.robotID || hit.obstacleID });
+    }
     if (hit) {
       const what = hit === 'wall' ? 'a wall' : hit.robotID || hit.obstacleID, done = mv.done.toFixed(2);
       this.emit('collision:event', { robotIDs: [r.robotID, ...(hit.robotID ? [hit.robotID] : [])], type: hit === 'wall' ? 'wall' : hit.robotID ? 'robot' : 'obstacle',
@@ -583,10 +667,11 @@ class Engine extends EventEmitter {
     if (mv.done >= mv.distance - 1e-9) return this._endMove(r);
     this._live(r);
   }
-  _endMove(r) {
+  _endMove(r, quiet = false) {
     this.motion.delete(r.robotID);
     Object.assign(r, { activeMove: null, stopped: false });
     this._setState(r, 'Idle', null);
+    if (quiet) return;
     this._pushRobot(r);
   }
   _live(r) {

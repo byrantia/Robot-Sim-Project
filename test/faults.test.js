@@ -23,7 +23,7 @@ const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} is not
 
 test('a robot starts with no faults', () => {
   const { e, id } = setup();
-  assert.deepEqual(robot(e, id).faults, { motor: 0, wheel: 0 });
+  assert.deepEqual(robot(e, id).faults, { motor: 0, wheel: 0, sensor: false });
 });
 
 test('a wheel fault slows it down: 50% drives at half speed', () => {
@@ -146,8 +146,130 @@ test('sim:reset clears every fault', () => {
   const { e, id } = setup();
   fault(e, id, 'motor', 100);
   e.reset();
-  assert.deepEqual([robot(e, id).state, robot(e, id).faults], ['Idle', { motor: 0, wheel: 0 }]);
+  assert.deepEqual([robot(e, id).state, robot(e, id).faults], ['Idle', { motor: 0, wheel: 0, sensor: false }]);
   send(e, id, 'East');
   run(e, 10.1);
   assert.equal(task(e).status, 'Completed');                   // full speed again
+});
+
+// Sensor fault: it cannot sense obstacles or walls, so it drives into them and stops (Collision).
+const sensor = (e, robotID, active) => e.setFault({ robotID, type: 'sensor', active });
+const events = (e) => { const list = []; e.on('collision:event', (ev) => list.push(ev)); return list; };
+
+test('sensor fault: it drives into an obstacle at full speed (no slowing, stopping or going round) and stops touching it', () => {
+  const { e, id } = setup(), ev = events(e);
+  assert.equal(sensor(e, id, true).data.faults.sensor, true);
+  e.addObstacle({ level: 'L1', x: 5, y: 0, radius: 0.5 });
+  send(e, id, 'East');
+  run(e, 4);
+  near(robot(e, id).position.x, 4);                            // full speed: it did not slow down near it
+  run(e, 1);
+  const r = robot(e, id);
+  near(r.position.x, 5 - 0.5 - 0.3);                           // its footprint touches the obstacle
+  assert.deepEqual([r.state, r.blockedBy, task(e).status], ['Collision', ['obstacle_1'], 'Waiting']);
+  assert.match(task(e).note, /Collision: it drove into obstacle_1 \(sensor fault: it could not sense it\)/);
+  assert.deepEqual(ev.map((x) => [x.type, x.response, x.obstacleIDs]), [['obstacle', 'collision', ['obstacle_1']]]);
+  run(e, 5);
+  near(robot(e, id).position.x, 4.2);                          // and stays there
+  assert.equal(e.stopRobot({ robotID: id }).failureCode, 1004);
+});
+
+test('after a collision robot:start carries on: into it again while blind and it is still there; once it is gone, it arrives', () => {
+  const { e, id } = setup();
+  sensor(e, id, true);
+  e.addObstacle({ level: 'L1', x: 5, y: 0, radius: 0.5 });
+  send(e, id, 'East');
+  run(e, 6);
+  assert.equal(e.startRobot({ robotID: id }).data.state, 'Moving');
+  run(e, 0.1);
+  assert.equal(robot(e, id).state, 'Collision');               // still blind, still there
+  e.removeObstacle({ obstacleID: 'obstacle_1' });
+  e.startRobot({ robotID: id });
+  assert.match(task(e).note, /Collision cleared \(robot:start\)\. Carrying on, still with a sensor fault\./);
+  run(e, 6);
+  assert.equal(task(e).status, 'Completed');
+});
+
+test('sensor fault off: it works as normal (stops short of the obstacle and goes round it)', () => {
+  const { e, id } = setup(), ev = events(e);
+  sensor(e, id, true); sensor(e, id, false);
+  e.addObstacle({ level: 'L1', x: 5, y: 0, radius: 0.5 });
+  send(e, id, 'East');
+  let crashed = false;
+  for (let i = 0; i < 300; i++) { e.tick(0.1); crashed ||= robot(e, id).state === 'Collision'; }
+  assert.equal(crashed, false);
+  assert.equal(task(e).status, 'Completed');
+  assert.deepEqual(ev.map((x) => x.response).slice(0, 2), ['stop', 'replan']);
+});
+
+test('a robot waiting at an obstacle that loses its sensors drives on into it', () => {
+  const { e, id } = setup(), ev = events(e);
+  e.nav.occupancy.L1 = { free: () => false };                  // no room to go round: it waits
+  e.addObstacle({ level: 'L1', x: 5, y: 0, radius: 0.5 });
+  send(e, id, 'East');
+  run(e, 8);                                                   // stopped for it, waiting there
+  assert.equal(robot(e, id).state, 'Waiting');
+  sensor(e, id, true);
+  assert.equal(robot(e, id).state, 'Moving');
+  run(e, 1);
+  assert.equal(robot(e, id).state, 'Collision');
+  assert.equal(ev.at(-1).response, 'collision');
+});
+
+test('robot:move with a sensor fault drives into a wall, or another robot (Collision); robot:start clears it', () => {
+  const { e, id } = setup(), ev = events(e);
+  e.nav.occupancy.L1 = { free: (x, y, rad) => x + rad <= 3 };  // a wall at x = 3
+  sensor(e, id, true);
+  e.moveRobot({ robotID: id, command: 'forward', distance: 5 });
+  run(e, 4);
+  let r = robot(e, id);
+  assert.deepEqual([r.state, r.activeMove], ['Collision', null]);
+  assert.ok(r.position.x > 2.6 && r.position.x <= 2.7 + 1e-9, `x ${r.position.x}`);   // its footprint at the wall
+  assert.deepEqual([ev.at(-1).type, ev.at(-1).response], ['wall', 'collision']);
+  assert.equal(e.moveRobot({ robotID: id, command: 'backward', distance: 1 }).failureCode, 1004);   // clear it first
+  assert.equal(e.startRobot({ robotID: id }).data.state, 'Idle');
+
+  e.nav.occupancy.L1 = null;
+  e.localize({ robotID: id, position: { x: 0, y: 0 } });
+  const other = e.createRobot({ startPosition: { level: 'L1', x: 3, y: 0 } }).data.robotID;
+  e.moveRobot({ robotID: id, command: 'forward', distance: 5 });
+  run(e, 4);
+  r = robot(e, id);
+  assert.equal(r.state, 'Collision');
+  near(r.position.x, 3 - 0.6);                                  // the two footprints touch
+  assert.deepEqual([ev.at(-1).type, ev.at(-1).robotIDs], ['robot', [id, other]]);
+});
+
+test('on its route, a robot with a sensor fault drives into a wall off the nav graph', () => {
+  const { e } = setup(), ev = events(e);
+  e.nav.occupancy.L1 = { free: (x, y, rad) => Math.abs(y - 2.5) >= 0.2 + rad };   // a wall along y = 2.5
+  const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 6, y: 5 } }).data.robotID;   // off the graph
+  sensor(e, id, true);
+  send(e, id, 'East');                                          // straight to E(10, 0), through the wall
+  run(e, 10);
+  const r = robot(e, id);
+  assert.equal(r.state, 'Collision');
+  assert.ok(Math.abs(r.position.y - 3) < 0.06, `stops with its footprint at the wall (y ${r.position.y})`);
+  assert.equal(ev.at(-1).type, 'wall');
+});
+
+test('moving a crashed robot by hand clears the collision; it plans again from there', () => {
+  const { e, id } = setup();
+  sensor(e, id, true);
+  e.addObstacle({ level: 'L1', x: 5, y: 0, radius: 0.5 });
+  send(e, id, 'East');
+  run(e, 6);
+  const moved = e.localize({ robotID: id, position: { x: 7, y: 1 } });
+  assert.deepEqual([moved.success, moved.data.state], [true, 'Moving']);
+  run(e, 6);
+  assert.equal(task(e).status, 'Completed');
+});
+
+test('bad sensor fault requests are refused; sim:reset clears the sensor fault', () => {
+  const { e, id } = setup();
+  assert.equal(e.setFault({ robotID: id, type: 'sensor' }).failureCode, 1001);
+  assert.equal(e.setFault({ robotID: id, type: 'sensor', active: 'yes' }).failureCode, 1001);
+  sensor(e, id, true);
+  e.reset();
+  assert.equal(robot(e, id).faults.sensor, false);
 });

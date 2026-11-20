@@ -62,8 +62,8 @@ function routeLength(r) {
 }
 
 // The first obstacle in the robot's way on its current level: { o, at }, where at is how far it can still drive
-// along its route before it must stop (STOP_GAP short of touching o). null when the way ahead is clear.
-function firstBlock(r, obstacles) {
+// along its route before it must stop (gap short of touching o; gap 0: where it touches it). null when the way ahead is clear.
+function firstBlock(r, obstacles, gap = STOP_GAP) {
   const pts = [{ x: r.position.x, y: r.position.y }];
   for (let i = r.routeIndex; i < r.route.length && r.route[i].level === r.level; i++) pts.push(r.route[i]);
   let walked = 0;
@@ -72,7 +72,7 @@ function firstBlock(r, obstacles) {
     let best = null;
     for (const o of obstacles) {
       if (o.level !== r.level || !blocks(o, a, b)) continue;
-      const at = walked + entry(a, b, o, o.radius + ROBOT_RADIUS + STOP_GAP) * len;
+      const at = walked + entry(a, b, o, o.radius + ROBOT_RADIUS + gap) * len;
       if (!best || at < best.at) best = { o, at };
     }
     if (best) return best;

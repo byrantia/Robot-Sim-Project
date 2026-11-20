@@ -120,14 +120,24 @@
     call('robot:configure', { robotID: r.robotID, fields }).then((res) => { if (!res.success) fail(r, res); });
   };
   // Faults set in the panel go to the server (robot:fault); its robot:update brings the result back.
-  robotFault = function (r, type, severity) {
-    call('robot:fault', { robotID: r.robotID, type, severity }).then((res) => { if (!res.success) fail(r, res); });
+  robotFault = function (r, type, value) {
+    const p = { robotID: r.robotID, type };
+    if (type === 'sensor') p.active = !!value; else p.severity = value;   // sensor: yes / no; motor, wheel: %
+    call('robot:fault', p).then((res) => { if (!res.success) fail(r, res); });
   };
   // After an emergency stop the robot is in Error until it is started again. (Not while a fault stops it: that is
   // cleared in Faults.)
   const _panel = taskPanel;
   taskPanel = function (rs, r) {
     _panel(rs, r);
+    // after a collision (sensor fault) it stays put until it is cleared: it then carries on with its task
+    if (r.state === 'Collision') {
+      const c = el('button', 'Clear collision (robot:start)', 'primary');
+      c.title = 'Carry on. With the sensor fault still on and the obstacle still there, it drives into it again.';
+      c.onclick = async () => { const res = await call('robot:start', { robotID: r.robotID }); if (!res.success) fail(r, res); };
+      rs.append(c);
+      return;
+    }
     if (r.state !== 'Error' || robotHealth(r) <= 0) return;
     const b = el('button', 'Clear error (robot:start)');
     b.onclick = async () => { const res = await call('robot:start', { robotID: r.robotID }); if (!res.success) fail(r, res); };

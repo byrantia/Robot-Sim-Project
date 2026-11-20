@@ -45,7 +45,8 @@ These codes are placeholders (`src/protocol.js`).
 
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past
-after a while; it keeps trying), Paused (`robot:stop`), Completed, Error.
+after a while; it keeps trying), Paused (`robot:stop`), Collision (a sensor fault: it drove into something),
+Completed, Error.
 
 ## Traffic (several robots)
 `src/traffic.js` is a central Traffic Manager. Every tick it looks at every robot's route, position, speed and
@@ -77,7 +78,7 @@ no further than that.
   then the robots in its way. `blockedBy` on the robot lists them too.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
-## Faults (motor / wheel failure)
+## Faults (motor / wheel / sensor failure)
 `robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the robot panel's **Faults** fields.
 - **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
   motor 50 % and wheel 50 % means a quarter of its speed.
@@ -88,7 +89,18 @@ no further than that.
     `robot:emergency-stop` still work, and it can still be dragged by hand.
 - **Lower or clear the fault** (severity 0): it carries on by itself with what it was doing, at the speed the
   faults still allow.
-- The map shows an amber `!` on a slowed robot and a red `!` on one that cannot move. `sim:reset` clears all faults.
+- **Sensor fault** (yes / no): `robot:fault { robotID, type: 'sensor', active: true | false }`, or the **Sensor fault**
+  checkbox. With it the robot keeps moving but cannot sense obstacles or walls.
+  - It does not slow down, stop or go round them. It drives into them and stops there, touching it: state **Collision**,
+    with its job on hold (Waiting) and a `collision:event` with response `collision`.
+  - **Clear collision** (`robot:start`) makes it carry on. With the fault still on and the thing still there, it drives
+    into it again. Dragging it away, `task:cancel` and `robot:emergency-stop` also work.
+  - On its route it can hit walls only off the nav graph's links (a detour, or the way back onto the graph), as the
+    links themselves are drivable. With `robot:move` it can hit obstacles, walls and other robots.
+  - Robots on jobs are still kept apart by the Traffic Manager, which does not rely on the robot's own sensors.
+  - Without the fault (no) it works as normal.
+- The map shows an amber `!` on a slowed robot or one with a sensor fault, and a red `!` on one that cannot move.
+  `sim:reset` clears all faults.
 
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.

@@ -324,7 +324,7 @@ function drawRobots(L,c){
     }
     const [x,y]=one(r.position,r.orientation,STATE_COLOR[r.state],1);
     const hp=robotHealth(r);
-    if(hp<1){   // a motor / wheel fault: amber while it is only slower, red when it cannot move
+    if(hp<1||(r.faults&&r.faults.sensor)){   // a fault: amber (slower, or a sensor fault), red when it cannot move
       ctx.save(); const bx=x+rad*0.75, by=y-rad*0.75;
       ctx.fillStyle=hp<=0?css('--err'):'#d97706'; ctx.strokeStyle=c.bg; ctx.lineWidth=2;
       ctx.beginPath(); ctx.arc(bx,by,7,0,7); ctx.fill(); ctx.stroke();
@@ -457,7 +457,7 @@ if(store('panel')==='closed') setPanel(false);
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
 // Stuck: blocked with no way round at all (beyond the draft's six states)
-const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Completed:'#15803d',Error:'#dc2626'};
+const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Completed:'#15803d',Error:'#dc2626'};
 const TASK_COLOR={Queued:'#64748b',Running:'#2563eb',Waiting:'#a16207',Completed:'#15803d',Failed:'#dc2626'};
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
 const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};
@@ -513,14 +513,19 @@ function robotMoved(r){const t=taskOf(r);if(t)planTask(r,t)}
 // A robot setting was changed in the panel (api.js sends it to the server).
 function robotChanged(r,fields){}
 // Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
-// multiply); at 100% it cannot move. Here it only marks the robot; api.js sends it to the server.
-function robotFault(r,type,severity){r.faults=r.faults||{motor:0,wheel:0};r.faults[type]=severity}
+// multiply); at 100% it cannot move. A sensor fault (yes / no): it cannot sense obstacles or walls and drives into
+// them (Collision). Here it only marks the robot; api.js sends it to the server.
+function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false};r.faults[type]=value}
 function robotHealth(r){const f=r.faults||{};return (1-(f.motor||0)/100)*(1-(f.wheel||0)/100)}
 function faultUI(rs,r){
   rs.append(el('p','Faults (robot:fault)','sub'));
   const f=r.faults||{motor:0,wheel:0};
   for(const [k,label] of [['motor','Motor fault (%)'],['wheel','Wheel fault (%)']])
     field(rs,label,f[k]||0,'number',v=>{if(v!==''&&+v>=0&&+v<=100)robotFault(r,k,+v)},{min:0,max:100,step:10},true);
+  const lab=el('label',null,'opt'), cb=el('input'); cb.type='checkbox'; cb.checked=!!f.sensor;
+  cb.onchange=()=>{robotFault(r,'sensor',cb.checked);side();draw()};
+  lab.append(cb,' Sensor fault'); rs.append(lab);
+  if(f.sensor) rs.append(el('p','Cannot sense obstacles or walls: it does not slow down, stop or go round them, and drives into them (Collision).','msg'));
   const h=robotHealth(r);
   rs.append(el('p',h<=0?'Cannot move. Lower a fault below 100% and it carries on by itself.'
     :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
