@@ -42,6 +42,8 @@ These codes are placeholders (`src/protocol.js`).
   With `robotID` the job is reserved for that robot.
 - `robot:navigate { robotID, taskID }` gives a Queued job to the robot: it plans the route (BFS on the nav graph, by
   lift if needed) and starts driving. One active job per robot. No route: 2003, and the job stays Queued.
+- Each job has `createdAt` (task:assign), `startedAt` (robot:navigate) and `endedAt`: when it was Completed or Failed
+  (cancelled, emergency stop). The Tasks list shows the end time; hover over a job for the full date and how long it took.
 
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past

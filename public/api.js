@@ -26,7 +26,8 @@
     return out.some((s) => s.lv < 0 || s.from < 0 || s.to < 0) ? [] : out;   // a level the page does not have: draw nothing
   };
   const taskFrom = (d) => ({ taskID: d.taskID, robotID: d.robotID, destination: d.node, destinationName: d.destination,
-    destinationLevel: d.level, lift: d.lift, status: d.status, createdAt: d.createdAt, outcome: d.outcome, error: d.error, note: d.note,
+    destinationLevel: d.level, lift: d.lift, status: d.status, createdAt: d.createdAt, startedAt: d.startedAt, endedAt: d.endedAt,
+    outcome: d.outcome, error: d.error, note: d.note,
     steps: toSteps(d.steps) });
   // Live updates rebuild the side panel, but not while you are typing in one of its boxes: that would take you out of
   // the box after every key (so "100" could only be typed one digit at a time). The rebuild then waits until you
@@ -60,7 +61,7 @@
   });
   socket.on('task:update', (d) => {
     const t = S.tasks.find((x) => x.taskID === d.taskID);
-    if (t) Object.assign(t, { robotID: d.robotID, status: d.status, outcome: d.outcome, error: d.error, note: d.note, steps: toSteps(d.steps) }); else S.tasks.push(taskFrom(d));
+    if (t) Object.assign(t, { robotID: d.robotID, status: d.status, startedAt: d.startedAt, endedAt: d.endedAt, outcome: d.outcome, error: d.error, note: d.note, steps: toSteps(d.steps) }); else S.tasks.push(taskFrom(d));
     refresh(); draw();
   });
   socket.on('task:removed', (d) => { S.tasks = S.tasks.filter((t) => t.taskID !== d.taskID); refresh(); draw(); });
