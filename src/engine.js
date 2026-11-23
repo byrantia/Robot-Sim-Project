@@ -123,7 +123,7 @@ class Engine extends EventEmitter {
   }
   deleteRobot(p) {
     const [r, e] = this._find(p); if (e) return e;
-    if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has a task. Stop it first (robot:emergency-stop).`);
+    //if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has a task. Stop it first (robot:emergency-stop).`);
     this.robots.delete(r.robotID); this.starts.delete(r.robotID); this.motion.delete(r.robotID); this.broken.delete(r.robotID);
     // its tasks go with it, so none are left pointing at a robot that no longer exists
     for (const t of [...this.tasks.values()]) if (t.robotID === r.robotID) {
