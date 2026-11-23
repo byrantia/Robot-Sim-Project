@@ -15,7 +15,7 @@
   const badge = el('span', null, 'mute'); badge.id = 'net'; badge.setAttribute('role', 'status');
   $('header').insertBefore(badge, $('#status'));
   const note = (m) => { if (m !== undefined) mapMsg = m; badge.textContent = `Server: ${net}${simState === 'paused' ? ' · paused' : ''}${mapMsg ? ' · ' + mapMsg : ''}`; };
-  const fail = (r, res) => { S.msg = `${r ? r.name + ': ' : ''}${res.failureMessage} [${res.failureCode}]`; side(); draw(); };
+  const fail = (r, res) => { S.msg = `${r ? r.name + ': ' : ''}${res.failureMessage} [${res.failureCode}]`; refresh(); draw(); };
 
   // The server plans the route. Its steps name levels and node ids; the page draws with level indexes and its own nodes.
   const lvOf = (name) => S.levels.findIndex((L) => L.name === name);
@@ -28,12 +28,19 @@
   const taskFrom = (d) => ({ taskID: d.taskID, robotID: d.robotID, destination: d.node, destinationName: d.destination,
     destinationLevel: d.level, lift: d.lift, status: d.status, createdAt: d.createdAt, outcome: d.outcome, error: d.error, note: d.note,
     steps: toSteps(d.steps) });
+  // Live updates rebuild the side panel, but not while you are typing in one of its boxes: that would take you out of
+  // the box after every key (so "100" could only be typed one digit at a time). The rebuild then waits until you
+  // leave the box. Checkboxes and colour pickers are not typing.
+  const typing = () => document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]), #side select, #side textarea');
+  let stale = false;
+  const refresh = () => { if (typing()) stale = true; else { stale = false; side(); } };
+  $('#side').addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) refresh(); }, 0));
   const sync = (list) => {
     S.robots = list.map((r) => Object.assign(S.robots.find((x) => x.robotID === r.robotID) || {}, r));
     for (const r of S.robots) r.color = r.color || nextColor();
     if (S.robot && !S.robots.includes(S.robot)) S.robot = null;
     robotSeq = Math.max(robotSeq, ...S.robots.map((r) => +String(r.robotID).replace(/\D/g, '') || 0));
-    side(); draw();
+    refresh(); draw();
   };
 
   socket.on('connect', () => { net = 'connected'; note(); });
@@ -41,24 +48,23 @@
   socket.on('robots:snapshot', sync);
   // The server owns state, position and route (live while robots move); the page keeps its own drawing details.
   // The side panel is rebuilt when the state, task or level changes; otherwise (route, settings, and about once a
-  // second while robots move) only when you are not typing in it.
+  // second while robots move) only when you are not typing in it. Either way, never while you type (refresh).
   let panelAt = 0;
   socket.on('robot:update', (d) => {
     const r = S.robots.find((x) => x.robotID === d.robotID), now = Date.now();
-    const typing = document.activeElement && document.activeElement.closest('#side input, #side select');
     const panel = !r || r.state !== d.state || r.activeTask !== d.activeTask || r.level !== d.level ||
-      (!typing && ('route' in d || now - panelAt > 1000));
+      (!typing() && ('route' in d || now - panelAt > 1000));
     if (r) Object.assign(r, d); else S.robots.push({ ...d, color: nextColor() });
-    if (panel) { panelAt = now; side(); }
+    if (panel) { panelAt = now; refresh(); }
     draw();
   });
   socket.on('task:update', (d) => {
     const t = S.tasks.find((x) => x.taskID === d.taskID);
     if (t) Object.assign(t, { robotID: d.robotID, status: d.status, outcome: d.outcome, error: d.error, note: d.note, steps: toSteps(d.steps) }); else S.tasks.push(taskFrom(d));
-    side(); draw();
+    refresh(); draw();
   });
-  socket.on('task:removed', (d) => { S.tasks = S.tasks.filter((t) => t.taskID !== d.taskID); side(); draw(); });
-  socket.on('sim:state', (s) => { if (s === 'reset') { S.tasks = []; side(); draw(); } else { simState = s; showSim(); } });
+  socket.on('task:removed', (d) => { S.tasks = S.tasks.filter((t) => t.taskID !== d.taskID); refresh(); draw(); });
+  socket.on('sim:state', (s) => { if (s === 'reset') { S.tasks = []; refresh(); draw(); } else { simState = s; showSim(); } });
 
   // Assign task: task:assign creates the job (reserved for this robot, nothing moves yet), then robot:navigate has the
   // robot take it: the server plans the route and starts it moving (its updates arrive before this reply).
@@ -145,7 +151,7 @@
   };
 
   // Obstacles live on the server, so every dashboard sees the same ones.
-  socket.on('obstacles:snapshot', (list) => { S.obstacles = list; side(); draw(); });
+  socket.on('obstacles:snapshot', (list) => { S.obstacles = list; refresh(); draw(); });
   addObstacle = function (x, y) {
     const L = lvl(), radius = +S.obsDraft.radius > 0 ? +S.obsDraft.radius : 0.5;
     S.placingObs = false; S.obsGhost = null;
