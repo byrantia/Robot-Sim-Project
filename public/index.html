@@ -501,7 +501,7 @@ function planTask(r,t){
   return true;
 }
 function finishTask(r,t,status,outcome,error){
-  t.status=status; t.outcome=outcome; t.error=error||null;
+  t.status=status; t.outcome=outcome; t.error=error||null; t.endedAt=new Date().toISOString();
   if(r&&r.activeTask===t.taskID){r.activeTask=null;r.route=[];r.routeProgress=0}
 }
 // One task at a time per robot (requirements draft 5.3).
@@ -665,7 +665,7 @@ function taskPanel(rs,r){
     return;
   }
   const last=S.tasks.filter(x=>x.robotID===r.robotID).pop();
-  if(last) rs.append(el('p',`Last: ${last.taskID} ${last.status}${last.error?' – '+last.error.failureMessage:''}`,last.status==='Failed'?'msg':'mute'));
+  if(last) rs.append(el('p',`Last: ${last.taskID} ${last.status}${last.endedAt?` (${endedText(last)})`:''}${last.error?' – '+last.error.failureMessage:''}`,last.status==='Failed'?'msg':'mute'));
   if(S.picking===r){
     rs.append(el('p',`Click a node on the map as ${r.name}'s destination. Esc cancels.`,'hint'));
     const cb=el('button','Cancel'); cb.onclick=()=>{S.picking=null;side()}; rs.append(cb);
@@ -708,6 +708,14 @@ function liftField(rs,r){
   lab.append(el('span','Lift'),sel); rs.append(lab);
 }
 // Task panel (requirements draft 5.1): every task with its status, newest first.
+function clock(iso){const d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString()}
+function took(t){
+  const s=Math.round((new Date(t.endedAt)-new Date(t.startedAt||t.createdAt))/1000);
+  if(!(s>=0)) return '';
+  const h=Math.floor(s/3600), m=Math.floor(s%3600/60), sec=s%60;
+  return h?`${h} h ${m} min`:m?`${m} min ${sec} s`:`${sec} s`;
+}
+function endedText(t){return t.endedAt?`ended ${clock(t.endedAt)}${took(t)?`, took ${took(t)}`:''}`:''}
 function tasksUI(a){
   const list=[...S.tasks].reverse();
   const ts=section(a,'tasks',`Tasks (${list.length})`);
@@ -716,8 +724,8 @@ function tasksUI(a){
   for(const t of list){
     const r=S.robots.find(x=>x.robotID===t.robotID), b=el('button'), dot=el('span',null,'dot');
     dot.style.background=TASK_COLOR[t.status];
-    b.append(dot,el('span',`${t.taskID} · ${r?r.name:t.robotID||'unassigned'} → ${t.destinationName}`),el('small',t.status));
-    if(t.error) b.title=t.error.failureMessage;
+    b.append(dot,el('span',`${t.taskID} · ${r?r.name:t.robotID||'unassigned'} → ${t.destinationName}`),el('small',t.endedAt?`${t.status} ${clock(t.endedAt)}`:t.status));
+    b.title=[t.error&&t.error.failureMessage,t.endedAt&&`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`].filter(Boolean).join('\n');
     b.disabled=!r; b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
     const li=el('li'); li.append(b); ul.append(li);
   }

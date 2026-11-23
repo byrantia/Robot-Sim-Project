@@ -125,3 +125,22 @@ test('a map with only plain links between levels (no liftConfig) still changes l
   const t = go(e, { robotID: id, destination: 'Goal' }).data;
   assert.deepEqual(t.steps.map((s) => (s.type === 'lift' ? `lift ${s.lift} at ${s.at}` : s.path.join('>'))), ['A>H', 'lift null at H', 'H2>G']);
 });
+
+test('a job records when it ended: completed, cancelled or emergency-stopped (not while it runs)', () => {
+  let clock = 0;
+  const e = new Engine({ now: () => `T${clock}` }); e.setNav(nav());
+  const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 } }).data.robotID;
+  const job = go(e, { robotID: id, destination: 'Lab' }).data;   // created and started at T0
+  assert.deepEqual([job.createdAt, job.startedAt, job.endedAt], ['T0', 'T0', null]);
+  clock = 5; run(e, 3);
+  assert.equal(e.getTask({ taskID: job.taskID }).data.endedAt, null, 'still running');
+  clock = 9; run(e, 10);
+  assert.deepEqual([e.getTask({ taskID: job.taskID }).data.status, e.getTask({ taskID: job.taskID }).data.endedAt], ['Completed', 'T9']);
+  run(e, 3);                                                     // Completed, then Idle again
+  const cancelled = go(e, { robotID: id, destination: 'Lab' }).data;
+  clock = 12; e.cancelTask({ taskID: cancelled.taskID });
+  assert.deepEqual([e.getTask({ taskID: cancelled.taskID }).data.status, e.getTask({ taskID: cancelled.taskID }).data.endedAt], ['Failed', 'T12']);
+  const stopped = go(e, { robotID: id, destination: 'Lab' }).data;
+  clock = 15; e.emergencyStop({ robotID: id });
+  assert.equal(e.getTask({ taskID: stopped.taskID }).data.endedAt, 'T15');
+});

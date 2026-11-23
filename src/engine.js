@@ -183,7 +183,7 @@ class Engine extends EventEmitter {
     const t = typeof p.taskID === 'string' && this.tasks.get(p.taskID);
     if (!t) return fail(C.TASK_NOT_FOUND, `No task ${p.taskID}.`);
     if (!['Queued', 'Running', 'Waiting'].includes(t.status)) return fail(C.INVALID, `${t.taskID} is ${t.status}: only an active task can be cancelled.`);
-    Object.assign(t, { status: 'Failed', outcome: 'Cancelled before reaching the destination.',
+    Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Cancelled before reaching the destination.',
       error: { failureCode: C.TASK_CANCELLED, failureMessage: 'Cancelled (task:cancel).' }, note: null });
     this._pushTask(t);
     const r = this.robots.get(t.robotID);
@@ -199,7 +199,7 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     const t = r.activeTask && this.tasks.get(r.activeTask);
     if (t) {
-      Object.assign(t, { status: 'Failed', outcome: 'Not reached. Emergency stop.', error: { failureCode: C.EMERGENCY_STOP, failureMessage: 'Emergency stop' } });
+      Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Not reached. Emergency stop.', error: { failureCode: C.EMERGENCY_STOP, failureMessage: 'Emergency stop' } });
       this._pushTask(t);
     }
     r.activeTask = null; this._setState(r, 'Error', null); r.route = []; r.routeIndex = 0; r.routeProgress = 0; r.blockedBy = []; r.activeMove = null; r.stopped = false; this.motion.delete(r.robotID);
@@ -369,7 +369,7 @@ class Engine extends EventEmitter {
     let id = p.taskID;
     if (!id) do id = 'task_' + ++this.taskSeq; while (this.tasks.has(id));
     const t = { taskID: id, robotID: p.robotID ?? null, destination: poi.name, level: poi.level, z: this._z(poi.level), node: poi.node,
-      lift: p.lift ?? null, status: 'Queued', createdAt: this.now(), outcome: null, error: null, note: null, steps: [] };
+      lift: p.lift ?? null, status: 'Queued', createdAt: this.now(), startedAt: null, endedAt: null, outcome: null, error: null, note: null, steps: [] };
     this.tasks.set(id, t);
     this._pushTask(t);
     return ok(clone(t));
@@ -446,7 +446,7 @@ class Engine extends EventEmitter {
       if (hit && m.travelled - went >= hit.at - 1e-6) { this._crash(r, m, t, hit); continue; }
       if (done) {
         if (m.evade) { this._live(r); continue; }   // reached the node it made way to, not its destination
-        if (t) Object.assign(t, { status: 'Completed', outcome: `Reached ${t.destination} on ${t.level}.` });
+        if (t) Object.assign(t, { status: 'Completed', endedAt: this.now(), outcome: `Reached ${t.destination} on ${t.level}.` });
         r.state = 'Completed'; r.activeTask = null; r.blockedBy = [];
         this.motion.set(id, { idleIn: DONE_SECONDS });
         if (t) this._pushTask(t);
