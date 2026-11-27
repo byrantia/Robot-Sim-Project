@@ -13,7 +13,7 @@ function parseNavGraph(json) {
   }
   if (!root || !root.graphs || typeof root.graphs !== 'object' || !Object.keys(root.graphs).length)
     throw new Error('The file has no graphs.');
-  const levels = {}, pois = [], ids = {};
+  const levels = {}, pois = [], ids = {}, chargers = [];
   for (const [name, nodes] of Object.entries(root.graphs)) {
     let count = 0;
     for (const [id, n] of Object.entries(nodes || {})) {
@@ -22,6 +22,8 @@ function parseNavGraph(json) {
         throw new Error(`Level "${name}", node "${id}": pose.x and pose.y must be numbers.`);
       count++;
       if (n.locationName) pois.push({ name: n.locationName, level: name, node: id, x: p.x, y: p.y });
+      // a charging place: a node whose id or name has "charg" in it (Charging, Charging Point1, ...)
+      if (/charg/i.test([id, n.locationName, n.nodeDisplayName].filter(Boolean).join(' '))) chargers.push({ name: n.locationName || id, level: name, node: id, x: p.x, y: p.y });
     }
     levels[name] = { nodes: count }; ids[name] = new Set(Object.keys(nodes || {}));
   }
@@ -42,7 +44,7 @@ function parseNavGraph(json) {
       graph[a.mapName].out.get(a.liftPoint).push({ level: b.mapName, id: b.liftPoint, lift: String(l.id) });
   }
   return {
-    site, levels, levelNames, pois, lifts, graph, occupancy,
+    site, levels, levelNames, pois, lifts, graph, occupancy, chargers,
     // a destination is a point of interest name, or any node id on the graph
     findDestination: (name, level) => {
       const poi = pois.find((p) => p.name === name && (!level || p.level === level));
@@ -52,7 +54,7 @@ function parseNavGraph(json) {
     },
     summary: () => ({
       site,
-      levels: levelNames.map((n) => ({ name: n, nodes: levels[n].nodes, pois: pois.filter((p) => p.level === n).length, floorPlan: !!occupancy[n] })),
+      levels: levelNames.map((n) => ({ name: n, nodes: levels[n].nodes, pois: pois.filter((p) => p.level === n).length, chargers: chargers.filter((c) => c.level === n).length, floorPlan: !!occupancy[n] })),
       lifts,
     }),
   };

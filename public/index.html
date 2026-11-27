@@ -463,7 +463,7 @@ if(store('panel')==='closed') setPanel(false);
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
 // Stuck: blocked with no way round at all (beyond the draft's six states)
-const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Completed:'#15803d',Error:'#dc2626'};
+const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Charging:'#0891b2',Completed:'#15803d',Error:'#dc2626'};
 const TASK_COLOR={Queued:'#64748b',Running:'#2563eb',Waiting:'#a16207',Completed:'#15803d',Failed:'#dc2626'};
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
 const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};

@@ -8,6 +8,7 @@ const { TrafficManager, SAFE_DIST, RESUME_GAP, polyline, nearest, pathGap, corri
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
 const FAULTS = ['motor', 'wheel'];   // physical faults robot:fault can set (severity 0-100 %)
 const clone = (o) => structuredClone(o);
+const CHARGE_RADIUS = 0.5;  // m: a robot this close to a charging place, with nothing to do, is Charging
 const DONE_SECONDS = 2;    // a robot stays Completed this long after reaching its destination, then goes Idle
 const DECIDE_SECONDS = 1;  // after stopping for an obstacle, the robot waits this long before trying a reroute
 const RETRY_SECONDS = 3;   // while waiting at an obstacle, it tries a reroute again this often
@@ -37,6 +38,12 @@ class Engine extends EventEmitter {
     const r = this.robots.get(p.robotID);
     return r ? [r] : [null, fail(C.ROBOT_NOT_FOUND, `No robot ${p.robotID}.`)];
   }
+  // Where a robot with nothing to do rests: Charging when it stands at a charging place (within CHARGE_RADIUS of a node
+  // whose name has "charg" in it, on its level), else Idle.
+  _rest(r) {
+    const at = this.nav && (this.nav.chargers || []).some((c) => c.level === r.level && Math.hypot(c.x - r.position.x, c.y - r.position.y) <= CHARGE_RADIUS);
+    return at ? 'Charging' : 'Idle';
+  }
   // level name -> z (its index in the nav graph), or null when there is no nav graph
   _z(level) { const i = this.nav ? this.nav.levelNames.indexOf(level) : -1; return i >= 0 ? i : null; }
 
@@ -65,6 +72,7 @@ class Engine extends EventEmitter {
     this.tasks.clear(); this.taskSeq = 0; this.motion.clear(); this.broken.clear();
     if (forgetRobots) { this.robots.clear(); this.starts.clear(); this.robotSeq = 0; }
     for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false } });
+    for (const r of this.robots.values()) r.state = this._rest(r);
     this.emit('sim:state', 'reset'); this.emit('robots:snapshot', this.snapshot());
     return ok();
   }
@@ -94,6 +102,7 @@ class Engine extends EventEmitter {
       faults: { motor: 0, wheel: 0, sensor: false },
     };
     this.robots.set(id, r);
+    r.state = this._rest(r);
     this.starts.set(id, { level: r.level, position: clone(r.position), orientation: r.orientation });
     this._pushRobot(r);
     return ok(clone(r));
@@ -144,7 +153,7 @@ class Engine extends EventEmitter {
       if (m && m.crash) {
         m.crash = false; r.state = 'Moving';
         if (t) { t.status = 'Running'; t.note = `Collision cleared (robot:start). Carrying on${r.faults.sensor ? ', still with a sensor fault' : ''}.`; this._pushTask(t); }
-      } else r.state = 'Idle';
+      } else r.state = this._rest(r);
       this._pushRobot(r);
       return ok(clone(r));
     }
@@ -156,8 +165,8 @@ class Engine extends EventEmitter {
       this._pushRobot(r);
       return ok(clone(r));
     }
-    if (r.state === 'Error' || r.state === 'Completed') { r.state = 'Idle'; this.motion.delete(r.robotID); this._pushRobot(r); }
-    else if (r.state !== 'Idle') return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}.`);
+    if (r.state === 'Error' || r.state === 'Completed') { this.motion.delete(r.robotID); r.state = this._rest(r); this._pushRobot(r); }
+    else if (!['Idle', 'Charging'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}.`);
     return ok(clone(r));
   }
   // Pause (draft 8.2 robot:stop): the robot holds where it is, keeping its task or move, until robot:start resumes it.
@@ -189,7 +198,7 @@ class Engine extends EventEmitter {
     const r = this.robots.get(t.robotID);
     if (r && r.activeTask === t.taskID) {
       Object.assign(r, { activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], stopped: false });
-      this._setState(r, 'Idle', null);   // a broken robot stays in Error until its fault is cleared
+      this._setState(r, this._rest(r), null);   // Idle or Charging; a broken robot stays in Error until its fault is cleared
       this.motion.delete(r.robotID);
       this._pushRobot(r);
     }
@@ -320,6 +329,7 @@ class Engine extends EventEmitter {
     if (p.level !== undefined) r.level = p.level;
     r.position = { x: pos.x, y: pos.y, z: this._z(r.level) ?? r.position.z };
     if (p.orientation !== undefined) r.orientation = p.orientation;
+    if (['Idle', 'Charging'].includes(r.state)) r.state = this._rest(r);
     this.starts.set(r.robotID, { level: r.level, position: clone(r.position), orientation: r.orientation });
     this._pushRobot(r);
     return ok(clone(r));
@@ -386,7 +396,7 @@ class Engine extends EventEmitter {
     if (t.robotID && t.robotID !== r.robotID) return fail(C.INVALID, `${t.taskID} is reserved for ${t.robotID}.`);
     if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} already has ${r.activeTask}. One task at a time.`);
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
-    if (r.state !== 'Idle' && r.state !== 'Completed') return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}. It must be Idle to start a task.`);
+    if (!['Idle', 'Charging', 'Completed'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}. It must be Idle (or Charging) to start a task.`);
     if (!this.nav) return fail(C.NO_NAV_GRAPH, 'Import a nav graph first.');
     // the lift only matters when the route changes level; it must also serve the robot's level
     let lift = null;
@@ -424,7 +434,7 @@ class Engine extends EventEmitter {
       if (!r) { this.motion.delete(id); continue; }
       if (m.move) { this._stepMove(r, m, dt); continue; }
       if (m.idleIn !== undefined) {
-        if ((m.idleIn -= dt) <= 0) { this.motion.delete(id); if (r.state === 'Completed') { r.state = 'Idle'; this._pushRobot(r); } }
+        if ((m.idleIn -= dt) <= 0) { this.motion.delete(id); if (r.state === 'Completed') { r.state = this._rest(r); this._pushRobot(r); } }
         continue;
       }
       const t = this.tasks.get(r.activeTask), before = r.state;
@@ -670,7 +680,7 @@ class Engine extends EventEmitter {
   _endMove(r, quiet = false) {
     this.motion.delete(r.robotID);
     Object.assign(r, { activeMove: null, stopped: false });
-    this._setState(r, 'Idle', null);
+    this._setState(r, this._rest(r), null);
     if (quiet) return;
     this._pushRobot(r);
   }

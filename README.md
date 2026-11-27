@@ -48,7 +48,12 @@ These codes are placeholders (`src/protocol.js`).
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past
 after a while; it keeps trying), Paused (`robot:stop`), Collision (a sensor fault: it drove into something),
-Completed, Error.
+Charging, Completed, Error.
+
+**Charging:** a robot with no job or move, standing at a charging place, is Charging instead of Idle. A charging place
+is a node whose name or id has "charg" in it (for example "Charging", "Charging Point1"), and the robot must be within
+0.5 m of it. That happens when it is placed or dragged there, ends a job or a `robot:move` there, or is cancelled or
+reset there. A Charging robot can take a job straight away. When it drives off it is Moving, and it is Idle where it stops.
 
 ## Traffic (several robots)
 `src/traffic.js` is a central Traffic Manager. Every tick it looks at every robot's route, position, speed and
