@@ -159,15 +159,38 @@ test('narrow corridor: a robot coming the other way waits outside it until the o
   assert.ok(wait && wait.position.x >= 7, `it waits outside the corridor (at x ${wait && wait.position.x.toFixed(2)})`);
 });
 
-test('a robot parked on the route (no task) is waited for, then Stuck, never gone round; it goes on once the way clears', () => {
-  const { e, events } = setup();                             // open floor: there would be room to go round
+// heading within 100° of a direction: it may step aside, but it never turns back
+const backwards = (heading, want) => Math.abs(((heading - want + 540) % 360) - 180) > 100;
+
+test('a robot parked on the route (no job): after a short wait it goes round it on the floor, without turning back', () => {
+  const { e, events } = setup();                             // open floor: room to go round
+  const a = place(e, -10, 0, 0), parked = place(e, 5, 0);
+  send(e, a, 'East');
+  let back = false, closest = Infinity;
+  for (let i = 0; i < 400; i++) {
+    e.tick(0.1);
+    back ||= backwards(robot(e, a).orientation, 0);
+    const p = robot(e, a).position, q = robot(e, parked).position;
+    closest = Math.min(closest, Math.hypot(p.x - q.x, p.y - q.y));
+  }
+  assert.equal(status(e, 'task_1'), 'Completed');
+  assert.equal(back, false, 'it never turned back');
+  assert.ok(closest >= SAFE_DIST - TOL, `came within ${closest.toFixed(3)} m`);
+  assert.deepEqual(events.map((ev) => ev.response), ['wait', 'replan']);
+  assert.match(events[1].message, /Going round robot_2 \(parked, no job\)/);
+  assert.deepEqual([robot(e, parked).state, robot(e, parked).position.x], ['Idle', 5]);   // the parked robot never moved
+});
+
+test('no room to go round a parked robot: it waits, then Stuck; it goes on once the way clears', () => {
+  const { e, events } = setup();
+  e.nav.occupancy.L1 = { free: () => false };                // walls everywhere off the nav graph
   const a = place(e, -10, 0, 0), parked = place(e, 5, 0);
   send(e, a, 'East');
   run(e, 23);                                                // waits from 14 s, 1 m short of it
   assert.deepEqual([robot(e, a).state, robot(e, a).blockedBy, status(e, 'task_1')], ['Waiting', [parked], 'Waiting']);
   run(e, 2);                                                 // STUCK_SECONDS after it stopped
   assert.deepEqual([robot(e, a).state, robot(e, a).blockedBy, status(e, 'task_1')], ['Stuck', [parked], 'Waiting']);
-  assert.match(e.getTask({ taskID: 'task_1' }).data.note, /Stuck: robot_2 still in the way after 10 s\. Waiting here until the way is clear\./);
+  assert.match(e.getTask({ taskID: 'task_1' }).data.note, /Stuck: robot_2 still in the way after 10 s \(no room to go round robot_2: no space to go round it/);
   run(e, 30);
   assert.ok(Math.abs(robot(e, a).position.x - (5 - SAFE_DIST)) < 1e-6 && robot(e, a).position.y === 0, 'still waiting in the same place');
   e.localize({ robotID: parked, position: { x: 0, y: 8 } });  // moved out of the way
@@ -176,8 +199,24 @@ test('a robot parked on the route (no task) is waited for, then Stuck, never gon
   assert.deepEqual(events.map((ev) => ev.response), ['wait', 'stuck', 'resume']);
 });
 
-test('Stuck behind an idle robot that then gets a job and drives off: no turning round, it carries on along its route', () => {
+test('placed too close to a parked robot: it steps back to SAFE_DIST, goes round it, and arrives', () => {
   const { e, events } = setup();
+  const a = place(e, -10, 0, 0), parked = place(e, -9.4, 0);   // 0.6 m apart, the parked one on its way
+  send(e, a, 'East');
+  let closest = Infinity;
+  for (let i = 0; i < 400; i++) {
+    e.tick(0.1);
+    const p = robot(e, a).position, q = robot(e, parked).position;
+    closest = Math.min(closest, Math.hypot(p.x - q.x, p.y - q.y));
+  }
+  assert.equal(status(e, 'task_1'), 'Completed');
+  assert.ok(closest >= 0.6 - TOL, `it never got closer than it was placed (${closest.toFixed(3)} m)`);
+  assert.ok(events.some((ev) => ev.response === 'replan' && /Going round robot_2/.test(ev.message)));
+});
+
+test('Stuck behind an idle robot (no room to go round) that then gets a job and drives off: no turning round, it carries on', () => {
+  const { e, events } = setup();
+  e.nav.occupancy.L1 = { free: () => false };                // walls everywhere off the nav graph: no room to go round
   const a = place(e, 0, 10, -90), idle = place(e, 0, 0);    // idle robot parked on the crossroads
   send(e, a, 'South');
   const route = nodes(e, a);

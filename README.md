@@ -86,10 +86,15 @@ no further than that.
      then carries on to its destination.
   If it can do neither, the next robot in the ring tries 2 s later, and so on. All of this happens before they are
   Stuck (10 s). A Stuck robot never gives way or turns round: it stays put until you drag one of them away.
-- **Waiting, not turning.** Nobody gives way to a robot that is not waiting for it. That covers an idle robot
-  standing in the way, a robot that is just passing, and a paused one. The robot waits where it is, on its route,
-  and carries on along that same route once the way is clear. If the robots it waits for have not moved for 10 s it
-  shows Stuck, but it is still waiting there. You can drag a robot out of the way to help.
+- **Going round a parked robot.** A robot with no job and not moving (Idle, Charging ...) will not move off by
+  itself. After 2 s the robot whose way it is in goes round it on the floor, keeping 1 m from it, and rejoins its own
+  route past it (the same detour as for obstacles). It never takes another route on the nav graph and never turns
+  back. If it was placed or dragged closer than 1 m, it first steps back to 1 m, at an angle if straight back is not
+  free. No room to go round (narrow corridor, walls, or more than its max detour off its route): it waits and shows
+  Stuck, and you can drag one of them out of the way.
+- **Waiting, not turning.** Nobody gives way to a robot that is only passing or is paused. The robot waits where it
+  is, on its route, and carries on along that same route once the way is clear. If the robots it waits for have not
+  moved for 10 s it shows Stuck, but it is still waiting there. You can drag a robot out of the way to help.
 - **Paused robots.** A paused robot (`robot:stop`) keeps its right of way: others keep out of its path, so it can carry
   on when it is resumed. A robot waiting for a paused robot stays Waiting (never Stuck).
 - `collision:event` with `type: 'robot'` reports `wait`, `resume`, `replan` and `stuck`. `robotIDs` lists the robot,

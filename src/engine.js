@@ -16,6 +16,7 @@ const STUCK_SECONDS = 10;  // still no reroute this long after the first failed 
 const FAR_DETOUR = 25;     // m: how far off the planned path to look for any way round, to tell "too far" from "none"
 const GIVE_WAY_SECONDS = 5;        // robots blocking each other this long: the lower-priority one gives way
 const GIVE_WAY_STEP = 2;           // ... and if it cannot, the next one tries this much later (all before STUCK_SECONDS)
+const PARKED_SECONDS = 2;          // waiting this long for a parked robot (no job) in its way: go round it on the floor
 const MAKE_WAY_METRES = 20;        // a robot making way drives at most this far to a node off the other robots' paths
 
 class Engine extends EventEmitter {
@@ -515,8 +516,11 @@ class Engine extends EventEmitter {
   // has moved for GIVE_WAY_SECONDS, the lowest-priority one gives way: it goes round the others (the same detour /
   // nav graph reroute as for obstacles) or, if it cannot, makes way at a node off their path until they have passed
   // (_makeWay). If it cannot, the next one in the ring tries GIVE_WAY_STEP later, and so on, all before they are
-  // Stuck: a Stuck robot never gives way. Nobody gives way to a robot that is not waiting for it: an idle robot in
-  // the way, or one that is only passing, is just waited for. A paused robot is just waited for (never Stuck).
+  // Stuck: a Stuck robot never gives way. Nobody gives way to a robot that is not waiting for it: one that is only
+  // passing is just waited for. A paused robot is just waited for (never Stuck).
+  // A parked robot in its way (no job and not moving: Idle, Charging ...) will not move off by itself: after
+  // PARKED_SECONDS it goes round it on the floor and rejoins its own route (_goRound), never by another route or by
+  // turning back. No room to go round: it waits (Stuck), and you can drag one of them out of the way.
   // If the robots it waits for have stayed put for STUCK_SECONDS
   // it is Stuck: from then on it only waits there, it does not give way or turn round (you can drag one of them out
   // of the way), and it carries on once the way is clear.
@@ -552,6 +556,25 @@ class Engine extends EventEmitter {
     }
     tw.paused = '';
     tw.stalled += dt;
+    // go round parked robots standing on its path ahead (before it is Stuck)
+    const parked = others.filter((o) => !o.activeTask && !o.activeMove && o.level === r.level);
+    if (parked.length && !m.evade && !tw.stuck) {
+      tw.parked = (tw.parked || 0) + dt;
+      if (tw.parked >= PARKED_SECONDS - 1e-9 && (tw.retryParked = (tw.retryParked || 0) - dt) <= 1e-9) {
+        tw.retryParked = RETRY_SECONDS;
+        const ahead = polyline([{ x: r.position.x, y: r.position.y }, ...r.route.slice(r.routeIndex).filter((p) => p.level === r.level)]);
+        const inPath = parked.filter((o) => nearest(o.position, ahead).d < SAFE_DIST + 0.05);
+        if (inPath.length) {
+          const names = this._names(inPath.map((o) => o.robotID)), gr = this._goRound(r, m, inPath);
+          if (gr.ok) {
+            m.traffic = null;
+            this._obstacleEvent(r, t, 'replan', null, `Going round ${names} (parked, no job), up to ${gr.dev.toFixed(1)} m off the planned path.`, tw.by);
+            return true;   // drives the new route from the next tick, once the Traffic Manager has reserved it
+          }
+          tw.why = `no room to go round ${names}: ${gr.why}`;
+        }
+      }
+    } else tw.parked = 0;
     const ring = this._ring(r);
     if (ring) tw.ring += dt; else { tw.ring = 0; tw.retry = 0; }
     // Give way, only before it is Stuck (once Stuck it stays put): the lowest priority in the ring tries first, at
@@ -577,14 +600,64 @@ class Engine extends EventEmitter {
           this._obstacleEvent(r, t, 'replan', null, `Giving way to ${this._names(mine.map((o) => o.robotID))}: making way at ${mw.node}.`, tw.by);
           return true;
         }
-        tw.why = `${rr.why}, and ${mw.why}`;
+        tw.why = `no way to give way: ${rr.why}, and ${mw.why}`;
       }
     }
     if (!tw.stuck && tw.stalled >= STUCK_SECONDS - 1e-9) {
       tw.stuck = true;
-      this._obstacleEvent(r, t, 'stuck', null, `Stuck: ${this._names(tw.by)} still in the way after ${STUCK_SECONDS} s${tw.why ? ` (no way to give way: ${tw.why})` : ''}. Waiting here until the way is clear.`, tw.by);
+      this._obstacleEvent(r, t, 'stuck', null, `Stuck: ${this._names(tw.by)} still in the way after ${STUCK_SECONDS} s${tw.why ? ` (${tw.why})` : ''}. Waiting here until the way is clear.`, tw.by);
     }
     return true;
+  }
+  // Go round robots parked on its path: a detour on the floor round them (kept SAFE_DIST away, the floor plan and
+  // maxDetour respected, as for obstacles) that rejoins its route past them. Stopped the usual SAFE_DIST away, it
+  // keeps at least that distance, so it can step straight aside. Closer than that (placed or dragged there), it first
+  // steps back from it to SAFE_DIST: straight back, or up to 75° either side if that is not free (the spot nearest
+  // where it is heading first). Returns { ok, dev } or { why }.
+  _goRound(r, m, parked) {
+    const level = r.level, here = { x: r.position.x, y: r.position.y }, occ = this.nav.occupancy[level] || null;
+    const gap = SAFE_DIST + 0.06, MARGIN = 0.05;   // MARGIN: the detour planner's extra clearance
+    const ahead = [];
+    for (let i = r.routeIndex; i < r.route.length && r.route[i].level === level; i++) ahead.push(r.route[i]);
+    // free floor for its footprint (its planned path counts as drivable, as for detours)
+    const drivable = (p, rad = ROBOT_RADIUS) => !occ || distToPath({ level, ...p }, m.planned) <= 0.2 || occ.free(p.x, p.y, rad);
+    // the straight move from p to q: on free floor (half its footprint, so floor plan speckles do not stop it; not
+    // checked for its first ROBOT_RADIUS + 0.1 m, where it already stands), and never closer to a parked robot than
+    // it is now (or than SAFE_DIST). The spot it steps back to is checked with its whole footprint.
+    const straight = (p, q) => {
+      const n = Math.ceil(Math.hypot(q.x - p.x, q.y - p.y) / 0.05), now = parked.map((o) => Math.min(SAFE_DIST, Math.hypot(p.x - o.position.x, p.y - o.position.y)));
+      for (let k = 1; k <= n; k++) {
+        const x = p.x + (q.x - p.x) * k / n, y = p.y + (q.y - p.y) * k / n;
+        if (parked.some((o, i) => Math.hypot(x - o.position.x, y - o.position.y) < now[i] - 1e-6)) return false;
+        if (Math.hypot(x - p.x, y - p.y) > ROBOT_RADIUS + 0.1 && !drivable({ x, y }, ROBOT_RADIUS / 2)) return false;
+      }
+      return true;
+    };
+    const close = parked.map((o) => ({ o, d: Math.hypot(here.x - o.position.x, here.y - o.position.y) })).sort((x, y) => x.d - y.d).find((c) => c.d < SAFE_DIST - 1e-3);
+    let starts = [here];
+    if (close) {
+      const o = close.o.position, base = close.d > 1e-6 ? Math.atan2(here.y - o.y, here.x - o.x) : (r.orientation + 180) * Math.PI / 180;
+      const goal = ahead.find((p) => Math.hypot(p.x - o.x, p.y - o.y) > gap) || ahead[ahead.length - 1] || here;   // where it is heading
+      starts = [0, 25, -25, 50, -50, 75, -75].map((deg) => { const t = base + deg * Math.PI / 180; return { x: o.x + Math.cos(t) * gap, y: o.y + Math.sin(t) * gap }; })
+        .filter((p) => drivable(p) && straight(here, p) && parked.every((q) => q === close.o || Math.hypot(p.x - q.position.x, p.y - q.position.y) >= gap - 1e-6))
+        .sort((p, q) => Math.hypot(p.x - goal.x, p.y - goal.y) - Math.hypot(q.x - goal.x, q.y - goal.y));
+      if (!starts.length) return { why: 'no room to step back from it' };
+    }
+    let why = '';
+    for (const from of starts) {
+      // how far to keep from each parked robot: SAFE_DIST, or (stopped just about that far away) the distance it is at
+      const keep = (o) => Math.min(SAFE_DIST - ROBOT_RADIUS, Math.hypot(from.x - o.position.x, from.y - o.position.y) - ROBOT_RADIUS - MARGIN);
+      const obstacles = [...[...this.obstacles.values()].filter((o) => o.level === level),
+        ...parked.map((o) => ({ obstacleID: o.robotID, level, x: o.position.x, y: o.position.y, radius: keep(o) }))];
+      const d = planDetour({ level, from, ahead, obstacles, occupancy: occ, planned: m.planned, maxDetour: r.maxDetour, clearance: ROBOT_RADIUS });
+      if (d.why) { why = why || d.why; continue; }
+      const z = this._z(level), step = from === here ? [] : [{ level, nodeID: null, x: from.x, y: from.y, z, detour: true }];
+      r.route = [...step, ...d.points.map((p) => ({ level, nodeID: null, x: p.x, y: p.y, z, detour: true })), ...r.route.slice(r.routeIndex + d.rejoin)];
+      r.routeIndex = 0;
+      m.total = m.travelled + routeLength(r);
+      return { ok: true, dev: d.dev };
+    }
+    return { why: why === 'nothing is in the way' ? 'it is not in the way of the route' : why };
   }
   // A deadlock ring through robot r: following who waits for whom (robots on jobs, waiting for traffic), it gets back
   // to r. Returns { members, blockers } (every robot in the ring, and the ones r itself waits for), or null.
