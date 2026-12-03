@@ -13,9 +13,21 @@
   window.robotApi = { socket, call };//global obj so everyone can access
 
   const badge = el('span', null, 'mute'); badge.id = 'net'; badge.setAttribute('role', 'status');
-  $('header').insertBefore(badge, $('#status'));
-  const note = (m) => { if (m !== undefined) mapMsg = m; badge.textContent = `Server: ${net}${simState === 'paused' ? ' · paused' : ''}${mapMsg ? ' · ' + mapMsg : ''}`; };
-  const fail = (r, res) => { S.msg = `${r ? r.name + ': ' : ''}${res.failureMessage} [${res.failureCode}]`; side(); draw(); };
+  $('#conn').append(badge);
+  const note = (m) => {
+    if (m !== undefined) mapMsg = m;
+    const bad = /rejected|cannot reach/.test(mapMsg), up = net === 'connected';
+    const text = !up ? (net === 'offline' ? 'Offline' : 'Connecting…') : bad ? 'Map not on server' : /sending/.test(mapMsg) ? 'Sending map…' : 'Connected';
+    badge.innerHTML = `<span class="netdot ${!up || bad ? 'bad' : /sending/.test(mapMsg) ? 'wait' : ''}"></span>${text}${simState === 'paused' ? ' · paused' : ''}`;
+    badge.title = `Server: ${net}${simState === 'paused' ? ' · simulation paused' : ''}${mapMsg ? ' · ' + mapMsg : ''}`;
+  };
+  // Live updates rebuild the side panel, but not while you are typing in one of its boxes (or in the bar over the
+  // map): that would take you out of the box after every key. The rebuild then waits until you leave the box.
+  const typing = () => document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]), #side select, #side textarea, #banner input');
+  let stale = false;
+  const refresh = () => { if (typing()) stale = true; else { stale = false; side(); } };
+  for (const box of ['#side', '#banner']) $(box).addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) refresh(); }, 0));
+  const fail = (r, res) => { S.msg = `${r ? r.name + ': ' : ''}${res.failureMessage} [${res.failureCode}]`; refresh(); draw(); };
 
   // The server plans the route. Its steps name levels and node ids; the page draws with level indexes and its own nodes.
   const lvOf = (name) => S.levels.findIndex((L) => L.name === name);
@@ -34,7 +46,7 @@
     for (const r of S.robots) r.color = r.color || nextColor();
     if (S.robot && !S.robots.includes(S.robot)) S.robot = null;
     robotSeq = Math.max(robotSeq, ...S.robots.map((r) => +String(r.robotID).replace(/\D/g, '') || 0));
-    side(); draw();
+    refresh(); draw();
   };
 
   socket.on('connect', () => { net = 'connected'; note(); });
@@ -46,20 +58,19 @@
   let panelAt = 0;
   socket.on('robot:update', (d) => {
     const r = S.robots.find((x) => x.robotID === d.robotID), now = Date.now();
-    const typing = document.activeElement && document.activeElement.closest('#side input, #side select');
     const panel = !r || r.state !== d.state || r.activeTask !== d.activeTask || r.level !== d.level ||
-      (!typing && ('route' in d || now - panelAt > 1000));
+      (!typing() && ('route' in d || now - panelAt > 1000));
     if (r) Object.assign(r, d); else S.robots.push({ ...d, color: nextColor() });
-    if (panel) { panelAt = now; side(); }
+    if (panel) { panelAt = now; refresh(); }
     draw();
   });
   socket.on('task:update', (d) => {
     const t = S.tasks.find((x) => x.taskID === d.taskID);
     if (t) Object.assign(t, { robotID: d.robotID, status: d.status, startedAt: d.startedAt, endedAt: d.endedAt, outcome: d.outcome, error: d.error, note: d.note, steps: toSteps(d.steps) }); else S.tasks.push(taskFrom(d));
-    side(); draw();
+    refresh(); draw();
   });
-  socket.on('task:removed', (d) => { S.tasks = S.tasks.filter((t) => t.taskID !== d.taskID); side(); draw(); });
-  socket.on('sim:state', (s) => { if (s === 'reset') { S.tasks = []; side(); draw(); } else { simState = s; showSim(); } });
+  socket.on('task:removed', (d) => { S.tasks = S.tasks.filter((t) => t.taskID !== d.taskID); refresh(); draw(); });
+  socket.on('sim:state', (s) => { if (s === 'reset') { S.tasks = []; refresh(); draw(); } else { simState = s; showSim(); } });
 
   // Assign task: task:assign creates the job (reserved for this robot, nothing moves yet), then robot:navigate has the
   // robot take it: the server plans the route and starts it moving (its updates arrive before this reply).
@@ -95,13 +106,14 @@
     });
     return r;
   };
-  // "Delete robot" also removes it on the server (this runs before the button's own handler).
-  $('#side').addEventListener('click', (e) => {
-    if (e.target.textContent !== 'Delete robot' || !S.robot) return;
-    const id = S.robot.robotID, busy = taskOf(S.robot);
+  // Deleting a robot also deletes it on the server (an emergency stop first if it is on a job).
+  const _del = deleteRobot;
+  deleteRobot = function (r) {
+    const id = r.robotID, busy = taskOf(r) || r.activeMove;
     (busy ? call('robot:emergency-stop', { robotID: id }) : Promise.resolve()).then(() => call('robot:delete', { robotID: id }))
-      .then((res) => { if (!res.success) call('robot:list').then((l) => l.success && sync(l.data)); });
-  }, true);
+      .then((res) => { if (!res.success) { fail(r, res); call('robot:list').then((l) => l.success && sync(l.data)); } });
+    _del(r);
+  };
   // Dragging a robot moves it on the server too (robot:localize). A robot on a task cannot be moved: it snaps back.
   robotMoved = function (r) {
     call('robot:localize', { robotID: r.robotID, position: { x: r.position.x, y: r.position.y } }).then((res) => {
@@ -126,27 +138,11 @@
     if (type === 'sensor') p.active = !!value; else p.severity = value;   // sensor: yes / no; motor, wheel: %
     call('robot:fault', p).then((res) => { if (!res.success) fail(r, res); });
   };
-  // After an emergency stop the robot is in Error until it is started again. (Not while a fault stops it: that is
-  // cleared in Faults.)
-  const _panel = taskPanel;
-  taskPanel = function (rs, r) {
-    _panel(rs, r);
-    // after a collision (sensor fault) it stays put until it is cleared: it then carries on with its task
-    if (r.state === 'Collision') {
-      const c = el('button', 'Clear collision (robot:start)', 'primary');
-      c.title = 'Carry on. With the sensor fault still on and the obstacle still there, it drives into it again.';
-      c.onclick = async () => { const res = await call('robot:start', { robotID: r.robotID }); if (!res.success) fail(r, res); };
-      rs.append(c);
-      return;
-    }
-    if (r.state !== 'Error' || robotHealth(r) <= 0) return;
-    const b = el('button', 'Clear error (robot:start)');
-    b.onclick = async () => { const res = await call('robot:start', { robotID: r.robotID }); if (!res.success) fail(r, res); };
-    rs.append(b);
-  };
+  // Clear error (after an emergency stop) or Clear collision (after a sensor fault crash): robot:start.
+  clearRobot = function (r) { call('robot:start', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
 
   // Obstacles live on the server, so every dashboard sees the same ones.
-  socket.on('obstacles:snapshot', (list) => { S.obstacles = list; side(); draw(); });
+  socket.on('obstacles:snapshot', (list) => { S.obstacles = list; refresh(); draw(); });
   addObstacle = function (x, y) {
     const L = lvl(), radius = +S.obsDraft.radius > 0 ? +S.obsDraft.radius : 0.5;
     S.placingObs = false; S.obsGhost = null;
@@ -155,13 +151,16 @@
   removeObstacle = function (o) { call('obstacle:remove', { obstacleID: o.obstacleID }).then((res) => { if (!res.success) fail(null, res); }); };
 
   // Simulation controls (draft 5.1, 8.4): pause or resume the clock that moves robots; reset robots and tasks.
-  const pauseBtn = el('button', 'Pause'), resetBtn = el('button', 'Reset sim');
-  pauseBtn.title = 'Pause or resume robot movement (sim:pause / sim:resume)';
-  resetBtn.title = 'Put every robot back at its start point and clear all tasks (sim:reset)';
+  const pauseBtn = ibtn('pause', 'Pause', 'Pause or resume all robot movement (sim:pause / sim:resume)');
+  const resetBtn = ibtn('reset', 'Reset', 'Put every robot back at its start point and clear all jobs (sim:reset)');
   pauseBtn.onclick = () => call(simState === 'running' ? 'sim:pause' : 'sim:resume').then((res) => { if (!res.success) fail(null, res); });
-  resetBtn.onclick = () => call('sim:reset').then((res) => { if (!res.success) fail(null, res); });
-  $('header').insertBefore(pauseBtn, $('#undo')); $('header').insertBefore(resetBtn, $('#undo'));
-  function showSim() { pauseBtn.textContent = simState === 'running' ? 'Pause' : 'Resume'; note(); }
+  resetBtn.onclick = () => { if (confirm('Reset the simulation? Every robot goes back to its start point and all jobs are cleared.')) call('sim:reset').then((res) => { if (!res.success) fail(null, res); }); };
+  $('#simtools').append(pauseBtn, resetBtn);
+  function showSim() {
+    const run = simState === 'running';
+    pauseBtn.innerHTML = svg(run ? 'pause' : 'play') + `<span class="lbl">${run ? 'Pause' : 'Resume'}</span>`;
+    pauseBtn.setAttribute('aria-pressed', String(!run)); note();
+  }
 
   // Reordering levels on the page reorders them on the server too, so z (the level number) matches on both.
   const _order = setOrder;

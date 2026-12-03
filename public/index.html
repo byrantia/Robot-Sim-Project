@@ -5,23 +5,56 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Robot Sim</title>
 <style>
-:root{--bg:#eef1f4;--panel:#fff;--ink:#1b2530;--mute:#5d6b7a;--line:#d3dae1;--edge:#7b8ea3;--wp:#97a5b4;--poi:#0f766e;--sel:#7c3aed;--accent:#1d4ed8;--err:#b91c1c;color-scheme:light;
+:root{--bg:#eef1f4;--panel:#fff;--ink:#1b2530;--mute:#5d6b7a;--line:#d3dae1;--edge:#7b8ea3;--wp:#97a5b4;--poi:#0f766e;--sel:#7c3aed;--accent:#1d4ed8;--err:#b91c1c;--shadow:0 6px 24px rgba(15,23,42,.14);--on-accent:#fff;color-scheme:light;
 box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
-@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161c;--panel:#1a2129;--ink:#e6ebf0;--mute:#97a4b2;--line:#2c3743;--edge:#6a7f95;--wp:#5b6d80;--poi:#2dd4bf;--sel:#c4b5fd;--accent:#7aa2ff;--err:#fca5a5;color-scheme:dark}}
-:root[data-theme="dark"]{--bg:#11161c;--panel:#1a2129;--ink:#e6ebf0;--mute:#97a4b2;--line:#2c3743;--edge:#6a7f95;--wp:#5b6d80;--poi:#2dd4bf;--sel:#c4b5fd;--accent:#7aa2ff;--err:#fca5a5;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#11161c;--panel:#1a2129;--ink:#e6ebf0;--mute:#97a4b2;--line:#2c3743;--edge:#6a7f95;--wp:#5b6d80;--poi:#2dd4bf;--sel:#c4b5fd;--accent:#7aa2ff;--err:#fca5a5;--shadow:0 6px 24px rgba(0,0,0,.5);--on-accent:#0b1220;color-scheme:dark}}
+:root[data-theme="dark"]{--bg:#11161c;--panel:#1a2129;--ink:#e6ebf0;--mute:#97a4b2;--line:#2c3743;--edge:#6a7f95;--wp:#5b6d80;--poi:#2dd4bf;--sel:#c4b5fd;--accent:#7aa2ff;--err:#fca5a5;--shadow:0 6px 24px rgba(0,0,0,.5);--on-accent:#0b1220;color-scheme:dark}
 html{height:100%;scroll-padding-top:env(safe-area-inset-top,0px)}
 body{margin:0;height:100%;display:flex;flex-direction:column;background:var(--bg);color:var(--ink);font:14px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
-header{display:flex;align-items:center;gap:12px;padding:10px 14px;background:var(--panel);border-bottom:1px solid var(--line)}
-header h1{font-size:15px;margin:0;font-weight:650;flex:1}
-button,input{font:inherit;color:inherit}
-button{background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 11px;cursor:pointer}
-button:hover{border-color:var(--accent)}
-button.primary{background:var(--accent);border-color:var(--accent);color:#fff}
-button:disabled{opacity:.5;cursor:default}
-#status{font-size:12px}
+svg{flex:none}
+/* top bar */
+header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow-x:auto}
+header h1{font-size:15px;margin:0 6px 0 2px;font-weight:700;white-space:nowrap}
+.spacer{flex:1 0 8px}
+.tools{display:flex;align-items:center;gap:6px}
+.tools[hidden]{display:none}
+.sep{width:1px;height:22px;background:var(--line);margin:0 2px}
+#status{font-size:12px;color:var(--mute);flex:0 1 auto;min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#conn{font-size:12px;white-space:nowrap}
+.netdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a;margin-right:6px;vertical-align:1px}
+.netdot.bad{background:var(--err)}
+.netdot.wait{background:#d97706}
+/* buttons */
+button,input,select{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 11px;cursor:pointer}
+button:hover:not(:disabled){border-color:var(--accent)}
+button.primary{background:var(--accent);border-color:var(--accent);color:var(--on-accent);font-weight:600}
+button.danger{color:var(--err);border-color:color-mix(in srgb,var(--err) 45%,var(--line))}
+button:disabled{opacity:.45;cursor:default}
+.ibtn{display:inline-flex;align-items:center;gap:6px;white-space:nowrap}
+.ibtn.icon{padding:6px 8px}
+.ibtn[aria-pressed="true"]{background:color-mix(in srgb,var(--accent) 14%,var(--panel));border-color:var(--accent);color:var(--accent)}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:9px;padding:2px;background:var(--bg)}
+.seg button{border:0;background:transparent;border-radius:7px;padding:5px 10px;display:inline-flex;align-items:center;gap:6px;color:var(--mute)}
+.seg button[aria-selected="true"]{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
+.seg.small button{padding:3px 9px;font-size:12px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-main{flex:1;min-height:0;display:grid;grid-template-columns:300px 1fr}
-aside{overflow:auto;background:var(--panel);border-right:1px solid var(--line);padding:12px 14px}
+/* layout: left panel, map, jobs panel */
+main{flex:1;min-height:0;display:grid;grid-template-columns:310px minmax(0,1fr) 330px}
+main.noside{grid-template-columns:minmax(0,1fr) 330px} main.noside #side{display:none}
+main.nojobs{grid-template-columns:310px minmax(0,1fr)} main.nojobs #jobs{display:none}
+main.noside.nojobs{grid-template-columns:minmax(0,1fr)}
+aside{overflow-y:auto;overflow-x:hidden;background:var(--panel);padding:12px 14px}
+#side{border-right:1px solid var(--line)}
+#jobs{border-left:1px solid var(--line)}
+/* sections */
+details.sec{border-bottom:1px solid var(--line);padding:4px 0}
+details.sec>summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--mute);padding:6px 0;list-style:none;display:flex;align-items:center;gap:7px}
+details.sec>summary span{flex:1}
+details.sec>summary::-webkit-details-marker{display:none}
+details.sec>summary::after{content:'−'}
+details.sec:not([open])>summary::after{content:'+'}
+.sec-body{padding:2px 0 10px}
 .levels{display:flex;flex-direction:column;gap:6px}
 .level{text-align:left;display:flex;justify-content:space-between;gap:8px;width:100%}
 .level[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
@@ -39,61 +72,122 @@ dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:2px 10px}
 dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
 .steps{margin:0 0 8px;padding-left:20px}
-.steps button{border:0;padding:3px 0;text-align:left}
+.steps button{border:0;padding:3px 0;text-align:left;background:transparent}
+.field{display:grid;grid-template-columns:110px 1fr;gap:8px;align-items:center;margin:4px 0}
+.field input,.field select{padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-width:0}
+.sub{font-weight:600;margin:12px 0 4px}
+.hint{color:var(--accent);margin:6px 0}
+.msg{color:var(--err);margin:0 0 10px;display:flex;gap:8px;align-items:flex-start}
+.msg span{flex:1}
+.msg button{padding:2px 6px}
+.dot{width:10px;height:10px;border-radius:50%;flex:none}
+.pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
+.emptybox{text-align:center;color:var(--mute);padding:22px 8px}
+.emptybox svg{opacity:.5}
+.emptybox p{margin:8px 0}
+/* robots */
+.rlist{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
+.rcard{width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:7px 8px;border-radius:8px}
+.rcard.on{border-color:var(--sel);box-shadow:inset 3px 0 0 var(--sel)}
+.rtext{display:flex;flex-direction:column;min-width:0;flex:1}
+.rtext small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.detail{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px}
+.detail .row button{padding:4px 8px;font-size:13px}
+.dhead{display:flex;align-items:center;gap:6px;margin-bottom:8px}
+.dhead h3{margin:0;font-size:15px;flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.tabs{display:flex;gap:2px;border-bottom:1px solid var(--line);margin:12px 0 8px}
+.tabs button{flex:1 1 0;min-width:0;justify-content:center;border:0;border-bottom:2px solid transparent;border-radius:0;padding:6px 2px;background:transparent;display:inline-flex;gap:4px;align-items:center;color:var(--mute);font-size:13px}
+.tabs button[aria-selected="true"]{border-bottom-color:var(--accent);color:var(--accent);font-weight:600}
+.drive{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin-top:8px}
+.drive button{justify-content:center}
+.obstacles{list-style:none;margin:6px 0;padding:0}
+.obstacles li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:3px 0}
+.obstacles small{color:var(--mute)}
+.howto{list-style:none;margin:0;padding:0;display:flex;flex-direction:column;gap:8px}
+.howto li{display:flex;gap:8px;align-items:flex-start}
+.howto svg{margin-top:2px;color:var(--accent)}
+/* progress bar */
+.bar{height:6px;border-radius:99px;background:var(--bg);overflow:hidden;margin:8px 0 4px}
+.bar>i{display:block;height:100%;background:var(--c,var(--accent));width:0;transition:width .4s}
+/* jobs panel */
+.jhead{display:flex;align-items:center;gap:8px;margin-bottom:10px}
+.jhead h2{font-size:15px;margin:0;flex:1;display:flex;gap:6px;align-items:center}
+.card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 8px;background:var(--panel)}
+.card.on{border-color:var(--sel)}
+.job{cursor:pointer}
+.job:hover{border-color:var(--accent)}
+.jtop{display:flex;align-items:center;gap:8px}
+.jtop .mute{margin-left:auto;font-size:12px}
+.jmain{display:flex;align-items:center;gap:6px;margin-top:7px;font-weight:600;flex-wrap:wrap}
+.jmain .to{display:inline-flex;align-items:center;gap:3px}
+.jmain small{font-weight:400}
+.jnote{font-size:12px;color:var(--mute);margin:2px 0 0;overflow-wrap:anywhere}
+.jfoot{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--mute);margin-top:4px}
+.jact{display:flex;gap:6px;margin-top:8px}
+.jact button{padding:4px 8px;font-size:12px}
+/* map */
 .stage{position:relative;min-height:0;min-width:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 canvas.drag{cursor:grabbing}
+.banner{position:absolute;top:12px;left:12px;right:12px;margin:0 auto;width:max-content;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100% - 24px);box-sizing:border-box;z-index:2}
+.banner[hidden]{display:none}
+.banner .lead{display:inline-flex;align-items:center;gap:6px;font-weight:600}
+.banner label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mute)}
+.banner input{width:76px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
-.zoom button{width:36px;height:36px;padding:0}
+.zoom button{width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center}
 .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;display:none;max-width:260px}
 .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;pointer-events:none}
 .empty button,.empty p{pointer-events:auto}
 .empty p{margin:0;max-width:34ch;color:var(--mute)}
-.msg{color:var(--err);margin:0 0 10px}
-details.sec{border-bottom:1px solid var(--line);padding:4px 0}
-details.sec>summary{cursor:pointer;font-size:13px;font-weight:600;color:var(--mute);padding:5px 0;list-style:none;display:flex;justify-content:space-between;gap:8px}
-details.sec>summary::-webkit-details-marker{display:none}
-details.sec>summary::after{content:'−'}
-details.sec:not([open])>summary::after{content:'+'}
-.sec-body{padding:2px 0 8px}
-.sec-tools{display:flex;gap:6px;margin-bottom:6px}
-.sec-tools button{padding:3px 8px;font-size:12px}
-.robots{list-style:none;margin:8px 0 0;padding:0}
-.robots button{border:0;width:100%;text-align:left;padding:4px 6px;border-radius:4px;display:flex;gap:8px;align-items:center}
-.robots button.on{background:var(--bg);color:var(--sel);font-weight:600}
-.robots small{margin-left:auto;color:var(--mute);font-weight:400}
-.dot{width:10px;height:10px;border-radius:50%;flex:none}
-.obstacles{list-style:none;margin:8px 0 0;padding:0}
-.obstacles li{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:2px 0}
-.obstacles button{padding:2px 8px;font-size:12px}
-.field{display:grid;grid-template-columns:96px 1fr;gap:8px;align-items:center;margin:4px 0}
-.field input,.field select{padding:4px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg);min-width:0}
-.sub{font-weight:600;margin:12px 0 4px}
-.hint{color:var(--accent);margin:6px 0}
-main.noside{grid-template-columns:1fr;grid-template-rows:1fr}
-main.noside aside{display:none}
-@media (max-width:720px){main{grid-template-columns:1fr;grid-template-rows:minmax(0,1fr) minmax(0,40%)}.stage{order:-1}aside{border-right:0;border-top:1px solid var(--line)}}
+/* narrower screens: icons only in the top bar, then panels below the map */
+@media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}}
+@media (max-width:820px){main,main.noside,main.nojobs{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
+  .stage{order:-1}#side,#jobs{border:0;border-top:1px solid var(--line);max-height:45vh}}
 </style>
 </head>
 <body>
 <header>
-  <button id="panel" aria-expanded="true" aria-controls="side" title="Show or hide the side panel">☰</button>
+  <button id="panel" class="ibtn icon" data-icon="sidebar" aria-expanded="true" aria-controls="side" title="Show or hide the left panel"></button>
   <h1>Robot Sim</h1>
-  <span id="status" class="mute" role="status"></span>
-  <button id="undo" disabled title="Undo (Ctrl+Z)">Undo</button>
-  <button id="redo" disabled title="Redo (Ctrl+Y)">Redo</button>
-  <button id="save" class="primary" disabled title="Save (Ctrl+S)">Save</button>
-  <button id="open">Open nav graph</button>
+  <div class="seg" role="tablist" aria-label="Mode">
+    <button id="mode-test" role="tab" aria-selected="true" data-icon="test" title="Test: robots, obstacles and jobs"><span class="lbl">Test</span></button>
+    <button id="mode-edit" role="tab" aria-selected="false" data-icon="edit" title="Edit map: nodes, links and levels"><span class="lbl">Edit map</span></button>
+  </div>
+  <span class="sep"></span>
+  <div class="tools" id="testtools">
+    <button id="add-robot" class="ibtn" data-icon="robot" aria-pressed="false" title="Add a robot: click here, then click on the map"><span class="lbl">Add robot</span></button>
+    <button id="add-obstacle" class="ibtn" data-icon="obstacle" aria-pressed="false" title="Add an obstacle: click here, then click on the map"><span class="lbl">Add obstacle</span></button>
+    <span class="sep"></span>
+    <span class="tools" id="simtools"></span>
+  </div>
+  <div class="tools" id="edittools" hidden>
+    <button class="ibtn" data-tool="move" data-icon="cursor" title="Select & move: click a node to select it, drag it to move it"><span class="lbl">Select &amp; move</span></button>
+    <button class="ibtn" data-tool="add" data-icon="plus" title="Add node: click empty space, or click a link to insert a node"><span class="lbl">Add node</span></button>
+    <button class="ibtn" data-tool="connect" data-icon="link" title="Connect: select a node, then click others to link or unlink them"><span class="lbl">Connect</span></button>
+    <button class="ibtn" data-tool="del" data-icon="trash" title="Delete: click a link or a node to remove it"><span class="lbl">Delete</span></button>
+    <span class="sep"></span>
+    <button id="undo" class="ibtn icon" data-icon="undo" disabled title="Undo (Ctrl+Z)" aria-label="Undo"></button>
+    <button id="redo" class="ibtn icon" data-icon="redo" disabled title="Redo (Ctrl+Y)" aria-label="Redo"></button>
+    <button id="save" class="ibtn primary" data-icon="save" disabled title="Save the map (Ctrl+S)"><span class="lbl">Save</span></button>
+  </div>
+  <span class="spacer"></span>
+  <span id="status" role="status"></span>
+  <span id="conn"></span>
+  <button id="open" class="ibtn" data-icon="open" title="Open a map (nav graph JSON)"><span class="lbl">Open map</span></button>
+  <button id="jobsbtn" class="ibtn icon" data-icon="jobs" aria-expanded="true" aria-controls="jobs" title="Show or hide the jobs panel"></button>
   <input id="file" type="file" accept=".json,application/json" hidden>
 </header>
 <main>
-  <aside id="side"><p class="mute">Open a nav graph JSON file to see its levels.</p></aside>
+  <aside id="side" aria-label="Tools"><p class="mute">Open a map (nav graph JSON) to start.</p></aside>
   <div class="stage" id="stage">
-    <canvas id="cv" aria-label="Nav graph map"></canvas>
-    <div class="empty" id="empty"><p>Drop a nav graph JSON file here, or choose one.</p><button id="open2">Choose file</button></div>
-    <div class="zoom"><button id="zin" aria-label="Zoom in">+</button><button id="zout" aria-label="Zoom out">−</button><button id="fit" aria-label="Fit to screen">Fit</button></div>
+    <canvas id="cv" aria-label="Map"></canvas>
+    <div class="banner" id="banner" role="status" hidden></div>
+    <div class="empty" id="empty"><p>Drop a map (nav graph JSON) here, or choose one.</p><button id="open2" class="primary">Choose file</button></div>
+    <div class="zoom"><button id="zin" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button><button id="zout" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button><button id="fit" aria-label="Fit to screen" title="Fit to screen" data-icon="fit"></button></div>
     <div class="tip" id="tip"></div>
   </div>
+  <aside id="jobs" aria-label="Jobs"></aside>
 </main>
 <script>
 /*PARSE_START*/
@@ -215,6 +309,7 @@ function sx(n){const v=view();return v.ox+n.x*v.s}
 function sy(n){const v=view();return v.oy-n.y*v.s}
 
 function draw(){
+  updateBars();
   const dpr=window.devicePixelRatio||1;
   cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
@@ -376,7 +471,7 @@ function robotAt(px,py){
 let drag=null;
 cv.addEventListener('pointerdown',e=>{
   cv.setPointerCapture(e.pointerId); tip.style.display='none';
-  const r=cv.getBoundingClientRect(), px=e.clientX-r.left, py=e.clientY-r.top, rb=S.placing||S.placingObs||S.picking?null:robotAt(px,py);
+  const r=cv.getBoundingClientRect(), px=e.clientX-r.left, py=e.clientY-r.top, rb=S.placing||S.placingObs||S.picking||S.mode==='edit'?null:robotAt(px,py);
   drag={x:e.clientX,y:e.clientY,moved:false,robot:rb,node:!rb&&S.edit?hit(px,py):null};cv.classList.add('drag');
 });
 cv.addEventListener('pointermove',e=>{
@@ -391,7 +486,7 @@ cv.addEventListener('pointermove',e=>{
     }
     return;
   }
-  const n=hit(px,py), rb=S.placing||S.placingObs||S.picking?null:robotAt(px,py);
+  const n=hit(px,py), rb=S.placing||S.placingObs||S.picking||S.mode==='edit'?null:robotAt(px,py);
   if(S.placing&&view()){const v=view();S.ghost=n?{x:n.x,y:n.y}:{x:(px-v.ox)/v.s,y:(v.oy-py)/v.s};draw()}
   if(S.placingObs&&view()){const v=view();S.obsGhost={x:(px-v.ox)/v.s,y:(v.oy-py)/v.s};draw()}
   if(S.edit&&S.connect&&S.sel){S.mouse={x:px,y:py};draw()}
@@ -443,32 +538,85 @@ $('#fit').onclick=()=>{fit();draw()};
 
 function el(tag,text,cls){const e=document.createElement(tag);if(text!=null)e.textContent=text;if(cls)e.className=cls;return e}
 
-// Per-viewer UI preferences (collapsed sections, hidden panel); the page works without storage.
+// Per-viewer UI preferences (mode, collapsed sections, hidden panels, robot tab, job filter); the page works without storage.
 function store(k,v){try{if(v===undefined)return localStorage.getItem('navviewer.'+k);localStorage.setItem('navviewer.'+k,v)}catch(e){return null}}
-const SECTIONS=['levels','robots','tasks','obstacles','show','level','selected','route','pois'];
+const SECTIONS=['levels','robots','obstacles','show','howto','level','selected','route','pois'];
 let closed=new Set();
 try{closed=new Set(JSON.parse(store('closed')||'[]'))}catch(e){}
-function section(a,key,title){
-  const d=el('details',null,'sec'), body=el('div',null,'sec-body');
+function section(a,key,title,icon){
+  const d=el('details',null,'sec'), body=el('div',null,'sec-body'), s=el('summary');
+  s.innerHTML=(icon?svg(icon,14):'')+`<span>${esc(title)}</span>`;
   d.open=!closed.has(key);
   d.ontoggle=()=>{d.open?closed.delete(key):closed.add(key);store('closed',JSON.stringify([...closed]))};
-  d.append(el('summary',title),body); a.append(d); return body;
+  d.append(s,body); a.append(d); return body;
 }
-function setPanel(open){
-  $('main').classList.toggle('noside',!open); $('#panel').setAttribute('aria-expanded',String(open)); store('panel',open?'open':'closed');
+
+// Icons: small line drawings in the text colour (no images to load).
+const ICONS={
+  robot:'<rect x="5" y="8" width="14" height="11" rx="2"/><path d="M12 4v4M9.5 13h.01M14.5 13h.01M9.5 16h5"/><circle cx="12" cy="3.5" r="1"/>',
+  obstacle:'<path d="M12 3 5 20h14L12 3z"/><path d="M8.8 12.5h6.4M10.2 8.5h3.6M3 20h18"/>',
+  play:'<path d="M7 4.5v15l12-7.5z"/>', pause:'<path d="M8 5v14M16 5v14"/>', stop:'<rect x="6" y="6" width="12" height="12" rx="1.5"/>',
+  reset:'<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1"/><path d="M3.5 4v4.5H8"/>',
+  undo:'<path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H12"/>', redo:'<path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H12"/>',
+  save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>', open:'<path d="M3 6.5h6l2 2h10V19H3z"/>',
+  test:'<path d="M9 3h6M10 3v6l-5.5 10a1.4 1.4 0 0 0 1.2 2h12.6a1.4 1.4 0 0 0 1.2-2L14 9V3"/><path d="M7.5 15h9"/>',
+  edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', cursor:'<path d="m5 3 14 6.5-6 2-2.5 6.5z"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
+  trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
+  jobs:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6M9 18h3"/>',
+  sidebar:'<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M9 4v16"/>',
+  pin:'<path d="M12 21s-7-6.2-7-11.5a7 7 0 0 1 14 0C19 14.8 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.5"/>',
+  locate:'<circle cx="12" cy="12" r="7"/><circle cx="12" cy="12" r="2"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/>',
+  x:'<path d="M6 6l12 12M18 6 6 18"/>', check:'<path d="m5 12.5 4.5 4.5L19 7"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+  bolt:'<path d="M13 2 5 13.5h6L10 22l8-11.5h-6z"/>', alert:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5h.01"/>',
+  layers:'<path d="m12 3 9.5 5-9.5 5-9.5-5z"/><path d="m2.5 13 9.5 5 9.5-5"/>', eye:'<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
+  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/>',
+  wrench:'<path d="M14.5 5.5a4.5 4.5 0 0 0 4.9 6.2L11 20a2.1 2.1 0 0 1-3-3l8.3-8.4a4.5 4.5 0 0 1-1.8-3.1z"/>',
+  move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
+  rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  route:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
+};
+function svg(n,size=16){return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[n]||''}</svg>`}
+function esc(s){return String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]))}
+// a button with an icon and (optionally) a label; title is its tooltip (and its name when it has no label)
+function ibtn(icon,label,title,cls){
+  const b=el('button',null,'ibtn'+(label?'':' icon')+(cls?' '+cls:''));
+  b.innerHTML=svg(icon)+(label?`<span class="lbl">${esc(label)}</span>`:'');
+  if(title)b.title=title; if(!label&&title)b.setAttribute('aria-label',title);
+  return b;
 }
+function pill(text,color,icon){const s=el('span',null,'pill');s.style.setProperty('--c',color);s.innerHTML=(icon?svg(icon,12):'')+`<span>${esc(text)}</span>`;return s}
+function short(name){
+  const parts=String(name||'').split('#'), names=S.levels.map(L=>L.name);
+  const differ=k=>new Set(names.map(n=>{const p=n.split('#');return k<0?p[p.length-1]:p[k]})).size===names.length;
+  return parts.length<2||differ(-1)?parts[parts.length-1]:differ(0)?parts[0]:name;
+}
+for(const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon));
+
+// Panels: the left one (tools for the mode) and the right one (jobs) can each be hidden.
+function setPanel(open){$('main').classList.toggle('noside',!open);$('#panel').setAttribute('aria-expanded',String(open));store('panel',open?'open':'closed')}
+function setJobs(open){$('main').classList.toggle('nojobs',!open);$('#jobsbtn').setAttribute('aria-expanded',String(open));store('jobs',open?'open':'closed')}
 $('#panel').onclick=()=>setPanel($('main').classList.contains('noside'));
+$('#jobsbtn').onclick=()=>setJobs($('main').classList.contains('nojobs'));
 if(store('panel')==='closed') setPanel(false);
+if(store('jobs')==='closed') setJobs(false);
 
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
 // Stuck: blocked with no way round at all (beyond the draft's six states)
 const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Charging:'#0891b2',Completed:'#15803d',Error:'#dc2626'};
+const STATE_ICON={Moving:'play',Busy:'play',Waiting:'clock',Paused:'pause',Stuck:'alert',Collision:'alert',Charging:'bolt',Completed:'check',Error:'alert'};
 const TASK_COLOR={Queued:'#64748b',Running:'#2563eb',Waiting:'#a16207',Completed:'#15803d',Failed:'#dc2626'};
+const TASK_ICON={Queued:'clock',Running:'play',Waiting:'pause',Completed:'check',Failed:'x'};
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
 const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};
 const ACTIVE=new Set(['Queued','Running','Waiting']);
 Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},moveDraft:{distance:1,angle:90}});
+// mode: 'test' (robots, obstacles, jobs) or 'edit' (the map itself); tool: what a click does in edit mode
+Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'job',jobFilter:store('jobs.filter')||'all'});
+S.edit=S.mode==='edit';
 let robotSeq=0, taskSeq=0;
 function nextColor(){return ROUTE_COLORS.find(c=>!S.robots.some(r=>r.color===c))||ROUTE_COLORS[S.robots.length%ROUTE_COLORS.length]}
 // z is the level number (the node pose.z is a heading in radians, not a floor)
@@ -480,6 +628,10 @@ function addRobot(x,y){
   S.robots.push(r); S.robot=r; S.placing=false; S.ghost=null; d.name='';
   return r;
 }
+// Delete a robot (and its jobs). api.js also deletes it on the server.
+function deleteRobot(r){S.robots=S.robots.filter(x=>x!==r);S.tasks=S.tasks.filter(t=>t.robotID!==r.robotID);if(S.robot===r)S.robot=null;if(S.picking===r)S.picking=null}
+// Clear an Error (emergency stop) or a Collision so the robot can carry on. api.js sends robot:start.
+function clearRobot(r){if(r.state==='Error'||r.state==='Collision')r.state='Idle'}
 function taskOf(r){const t=r.activeTask&&S.tasks.find(t=>t.taskID===r.activeTask);return t&&ACTIVE.has(t.status)?t:null}
 function nearestNode(L,p){let best=null,bd=Infinity;for(const n of L.list){const d=(n.x-p.x)**2+(n.y-p.y)**2;if(d<bd){bd=d;best=n}}return best}
 
@@ -524,7 +676,6 @@ function robotChanged(r,fields){}
 function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false};r.faults[type]=value}
 function robotHealth(r){const f=r.faults||{};return (1-(f.motor||0)/100)*(1-(f.wheel||0)/100)}
 function faultUI(rs,r){
-  rs.append(el('p','Faults (robot:fault)','sub'));
   const f=r.faults||{motor:0,wheel:0};
   for(const [k,label] of [['motor','Motor fault (%)'],['wheel','Wheel fault (%)']])
     field(rs,label,f[k]||0,'number',v=>{if(v!==''&&+v>=0&&+v<=100)robotFault(r,k,+v)},{min:0,max:100,step:10},true);
@@ -551,22 +702,6 @@ function stopRobot(r){
 function pauseRobot(r){r.stopped=true}
 function resumeRobot(r){r.stopped=false}
 function cancelTask(r,t){stopRobot(r);r.stopped=false}
-// Buttons for what the robot is doing: Stop, or Resume / Cancel while stopped; and Emergency stop.
-function stopControls(rs,r,cancelLabel,cancel){
-  const row=el('div',null,'row');
-  if(r.stopped){
-    const go=el('button','Resume','primary'); go.title='Carry on from where it stopped (robot:start)';
-    const no=el('button',cancelLabel);
-    go.onclick=()=>{resumeRobot(r);side();draw()}; no.onclick=()=>{cancel();side();draw()};
-    row.append(go,no);
-  }else{
-    const st=el('button','Stop'); st.title='Pause: the robot holds where it is until you resume it (robot:stop)';
-    st.onclick=()=>{pauseRobot(r);side();draw()}; row.append(st);
-  }
-  const es=el('button','Emergency stop'); es.title='Stop at once and end the task; the robot goes to Error (robot:emergency-stop)';
-  es.onclick=()=>{stopRobot(r);side();draw()}; row.append(es);
-  rs.append(row);
-}
 // Re-plan queued tasks after the map or a robot's start point changes.
 function replanRobots(){for(const r of S.robots){const t=taskOf(r);if(t&&t.status==='Queued')planTask(r,t)}}
 
@@ -581,98 +716,204 @@ function field(box,label,value,type,set,attrs,rerender){
   i.oninput=()=>{set(i.value);draw()}; if(rerender) i.onchange=side;
   lab.append(el('span',label),i); box.append(lab); return i;
 }
-function robotsUI(a){
-  const rs=section(a,'robots',`Robots (${S.robots.length})`);
-  if(S.msg){const p=el('p',S.msg,'msg');p.setAttribute('role','alert');rs.append(p)}
-  if(S.placing){
-    rs.append(el('p',`Click on the map to place ${S.draft.name.trim()||'Robot '+(robotSeq+1)}. Clicking a node snaps to it. Esc cancels.`,'hint'));
-    const cb=el('button','Cancel'); cb.onclick=()=>{S.placing=false;S.ghost=null;side();draw()}; rs.append(cb);
-  }else{
-    field(rs,'Name',S.draft.name,'text',v=>S.draft.name=v,{placeholder:'Robot '+(robotSeq+1)});
-    field(rs,'Speed (m/s)',S.draft.speed,'number',v=>S.draft.speed=v,{min:0.05,step:0.1});
-    field(rs,'Heading (°)',S.draft.orientation,'number',v=>S.draft.orientation=v,{step:15});
-    field(rs,'Sensor range (m)',S.draft.sensorRange,'number',v=>S.draft.sensorRange=v,{min:0.1,step:0.5});
-    field(rs,'Max detour (m)',S.draft.maxDetour,'number',v=>S.draft.maxDetour=v,{min:0,step:1});
-    const row=el('div',null,'row'), ab=el('button','Add robot on map','primary');
-    ab.onclick=()=>{S.placing=true;S.placingObs=false;S.picking=null;S.linking=false;side();draw()}; row.append(ab);
-    if(S.sel){const hb=el('button','Add at selected node'); hb.onclick=()=>{addRobot(S.sel.x,S.sel.y);side();draw()}; row.append(hb)}
-    rs.append(row);
-  }
-  if(S.robots.length){
-    const ul=el('ul',null,'robots');
-    for(const r of S.robots){
-      const b=el('button',null,r===S.robot?'on':''), dot=el('span',null,'dot'); dot.style.background=STATE_COLOR[r.state];
-      dot.style.boxShadow=`0 0 0 2px ${r.color}`;
-      b.append(dot,el('span',r.name),el('small',`${r.state} · ${r.activeTask||r.level.split('#')[0]}`));
-      b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
-      const li=el('li'); li.append(b); ul.append(li);
-    }
-    rs.append(ul);
-  }
-  const r=S.robot; if(!r) return;
-  rs.append(el('p',`Selected: ${r.name}`,'sub'));
-  field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
-  field(rs,'Speed (m/s)',r.speed,'number',v=>{if(+v>0){r.speed=+v;robotChanged(r,{speed:r.speed})}},{min:0.05,step:0.1});
-  // sensor range: how far it senses obstacles; max detour: how far a reroute may stray from the planned path
-  field(rs,'Sensor range (m)',r.sensorRange,'number',v=>{if(+v>0){r.sensorRange=+v;robotChanged(r,{sensorRange:r.sensorRange})}},{min:0.1,step:0.5});
-  field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
-  field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
-  field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
-  faultUI(rs,r);
-  const d=el('dl');
-  for(const [k,v] of [['ID',r.robotID],['State',r.stopped&&r.state!=='Paused'?r.state+' (stopped)':r.state],['Level',r.level],['Position',`${r.position.x.toFixed(3)}, ${r.position.y.toFixed(3)}`],['Route progress',Math.round(r.routeProgress*100)+'%'],...(r.blockedBy&&r.blockedBy.length?[['Blocked by',r.blockedBy.join(', ')]]:[])]) d.append(el('dt',k),el('dd',v));
-  rs.append(d, el('p',taskOf(r)?'On a task: while it is Waiting, Stuck or Paused you can drag it out of the way by hand. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
-  const row=el('div',null,'row'), cb=el('button','Centre on map'), db=el('button','Delete robot');
-  cb.onclick=()=>{focusRobot(r);side();draw()};
-  db.onclick=()=>{stopRobot(r);S.robots=S.robots.filter(x=>x!==r);S.tasks=S.tasks.filter(t=>t.robotID!==r.robotID);S.robot=null;if(S.picking===r)S.picking=null;side();draw()};
-  row.append(cb,db); rs.append(row);
-  moveUI(rs,r);
-  taskPanel(rs,r);
+
+// ---------- modes and tools ----------
+// Test: robots, obstacles and jobs (the map is only looked at). Edit map: move, add, connect and delete nodes,
+// reorder levels, undo / redo and save.
+function setMode(m){
+  S.mode=m; S.edit=m==='edit'; store('mode',m);
+  S.placing=S.placingObs=false; S.picking=null; S.ghost=S.obsGhost=null;
+  setTool('move',true);
+  side(); draw();
 }
-// Movement controls for testing single commands (requirements draft 5.1): drive straight or turn on the spot.
-function moveUI(rs,r){
-  rs.append(el('p','Move (robot:move)','sub'));
-  if(taskOf(r)){rs.append(el('p','On a task: cancel it (or let it finish) to move the robot by hand.','mute'));return}
-  const m=r.activeMove;
-  if(m){
-    rs.append(el('p',(r.stopped?'Stopped: ':'')+(m.command==='rotate'?`turning ${m.angle}°, ${Math.round(m.done)}° done`:`${m.command} ${m.distance} m, ${m.done.toFixed(2)} m done`),'hint'));
-    stopControls(rs,r,'Cancel move',()=>moveRobot(r,'stop',0));
-    return;
+function setTool(t,quiet){S.tool=t;S.add=t==='add';S.connect=t==='connect';S.del=t==='del';S.linking=false;S.hoverEdge=null;if(!quiet){side();draw()}}
+// Add robot / Add obstacle in the top bar: the next click on the map places it (the button again, or Esc, cancels).
+function startPlacing(kind){
+  if(!S.levels.length) return;
+  const on=kind==='robot'?S.placing:S.placingObs;
+  S.placing=kind==='robot'&&!on; S.placingObs=kind==='obstacle'&&!on; S.picking=null; S.ghost=S.obsGhost=null;
+  side(); draw();
+}
+$('#mode-test').onclick=()=>setMode('test');
+$('#mode-edit').onclick=()=>setMode('edit');
+$('#add-robot').onclick=()=>startPlacing('robot');
+$('#add-obstacle').onclick=()=>startPlacing('obstacle');
+for(const b of document.querySelectorAll('[data-tool]')) b.onclick=()=>setTool(b.dataset.tool);
+function updateHeader(){
+  const edit=S.mode==='edit', has=!!S.levels.length;
+  $('#mode-test').setAttribute('aria-selected',String(!edit)); $('#mode-edit').setAttribute('aria-selected',String(edit));
+  $('#testtools').hidden=edit; $('#edittools').hidden=!edit;
+  $('#add-robot').setAttribute('aria-pressed',String(!!S.placing)); $('#add-obstacle').setAttribute('aria-pressed',String(!!S.placingObs));
+  $('#add-robot').disabled=$('#add-obstacle').disabled=!has;
+  for(const b of document.querySelectorAll('[data-tool]')){b.setAttribute('aria-pressed',String(S.tool===b.dataset.tool));b.disabled=!has}
+}
+// The bar over the map: what a click on the map does now, with the few settings for it. Rebuilt only when that
+// changes, so typing in it is never interrupted.
+let bannerKey=null;
+function banner(){
+  const b=$('#banner'), L=lvl();
+  const key=[S.mode,S.tool,!!S.placing,!!S.placingObs,S.picking&&S.picking.robotID,!!S.linking,L&&L.name].join('|');
+  if(key===bannerKey) return;
+  bannerKey=key; b.textContent='';
+  const lead=(icon,text)=>{const s=el('span',null,'lead');s.innerHTML=svg(icon)+`<span>${esc(text)}</span>`;b.append(s)};
+  const input=(label,value,set,attrs)=>{const l=el('label'),i=el('input');i.type='number';i.value=value;Object.assign(i,attrs||{});i.oninput=()=>{set(i.value);draw()};l.append(label,i);b.append(l);return i};
+  const button=(icon,label,title,fn)=>{const c=ibtn(icon,label,title);c.onclick=fn;b.append(c)};
+  const off=()=>{S.placing=S.placingObs=false;S.picking=null;S.ghost=S.obsGhost=null;side();draw()};
+  if(!L){b.hidden=true;return}
+  if(S.placing){
+    lead('robot','Click the map to place a robot');
+    const l=el('label'), i=el('input'); i.type='text'; i.value=S.draft.name; i.placeholder='Robot '+(robotSeq+1); i.style.width='110px';
+    i.oninput=()=>{S.draft.name=i.value}; l.append('Name',i); b.append(l);
+    input('Speed m/s',S.draft.speed,v=>S.draft.speed=v,{min:0.05,step:0.1});
+    input('Heading °',S.draft.orientation,v=>S.draft.orientation=v,{step:15});
+    button('x','Cancel','Cancel (Esc)',off);
+  }else if(S.placingObs){
+    lead('obstacle',`Click the map to place an obstacle on ${short(L.name)}`);
+    input('Radius m',S.obsDraft.radius,v=>S.obsDraft.radius=v,{min:0.05,step:0.1});
+    button('x','Cancel','Cancel (Esc)',off);
+  }else if(S.picking){
+    lead('pin',`Click a node on the map as ${S.picking.name}'s destination`);
+    button('x','Cancel','Cancel (Esc)',off);
+  }else if(S.mode==='edit'&&S.linking){
+    lead('link','Click another node to link it to the selected one (or unlink it)');
+    button('x','Cancel','Cancel (Esc)',()=>{S.linking=false;side();draw()});
+  }else if(S.mode==='edit'&&S.tool!=='move'){
+    const [icon,text]={add:['plus','Add node: click empty space to place one (linked to the selected node), or click a link to insert one'],
+      connect:['link','Connect: select a node, then click others to link them in a chain (click a linked pair again to unlink)'],
+      del:['trash','Delete: click a link to remove it, or a node to remove it with its links']}[S.tool];
+    lead(icon,text);
+    button('check','Done','Back to Select & move (Esc)',()=>setTool('move'));
+  }else{b.hidden=true;return}
+  b.hidden=false;
+}
+
+// ---------- left panel ----------
+function statePill(r){return pill(r.stopped&&r.state!=='Paused'?r.state+' (stopped)':r.state,STATE_COLOR[r.state]||'#64748b',STATE_ICON[r.state])}
+function progressBar(frac,robotID,color){
+  const b=el('div',null,'bar'), i=el('i'); b.style.setProperty('--c',color);
+  i.style.width=Math.round(Math.max(0,Math.min(1,frac||0))*100)+'%'; if(robotID) i.dataset.progress=robotID;
+  b.append(i); return b;
+}
+// keeps the progress bars moving between panel rebuilds (called on every draw)
+function updateBars(){
+  for(const i of document.querySelectorAll('[data-progress]')){const r=S.robots.find(x=>x.robotID===i.dataset.progress);if(r)i.style.width=Math.round((r.routeProgress||0)*100)+'%'}
+}
+function msgUI(a){
+  if(!S.msg) return;
+  const p=el('p',null,'msg'), x=ibtn('x','','Dismiss'); p.setAttribute('role','alert');
+  x.onclick=()=>{S.msg='';side()}; p.append(el('span',S.msg),x); a.append(p);
+}
+function levelsSection(a){
+  const edit=S.mode==='edit', s=section(a,'levels',S.levels.site?'Levels in '+S.levels.site:'Levels','layers');
+  const lv=el('div',null,'levels');
+  S.levels.forEach((L,i)=>{
+    const b=el('button',null,'level'); b.setAttribute('aria-pressed',String(i===S.cur));
+    const n=S.robots.filter(r=>r.level===L.name).length;
+    b.append(el('span',L.name),el('small',edit?(L.floor!=null?`floor ${L.floor}, `:'')+`${L.list.length} nodes`:n?`${n} robot${n>1?'s':''}`:L.floor!=null?`floor ${L.floor}`:''));
+    b.onclick=()=>{S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw()};
+    if(edit&&S.levels.length>1){
+      const after=e=>{const r=b.getBoundingClientRect();return e.clientY>r.top+r.height/2};
+      b.draggable=true; b.title='Drag to reorder (or Alt+↑ / Alt+↓)';
+      b.ondragstart=e=>{dragLv=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',L.name);b.classList.add('dragging')};
+      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging')};
+      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const z=after(e);b.classList.toggle('drop-before',!z);b.classList.toggle('drop-after',z)};
+      b.ondragleave=()=>b.classList.remove('drop-before','drop-after');
+      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const f=dragLv;let to=i+(after(e)?1:0);if(f<to)to--;dragLv=null;moveLevel(f,to)};
+      b.onkeydown=e=>{if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const to=i+(e.key==='ArrowUp'?-1:1);moveLevel(i,to);const nb=$('#side .levels').children[to];if(nb)nb.focus()};
+    }
+    lv.append(b);
+  });
+  s.append(lv);
+  if(edit&&S.levels.length>1) s.append(el('small',orderChanged()?'Level order changed (unsaved). Undo puts it back.':'Drag a level to change the order.','mute'));
+}
+function robotsSection(a){
+  const rs=section(a,'robots',`Robots (${S.robots.length})`,'robot');
+  if(!S.robots.length){
+    const e=el('div',null,'emptybox'); e.innerHTML=svg('robot',34)+'<p>No robots yet.</p>';
+    const b=ibtn('robot','Add robot','Click, then click on the map','primary'); b.onclick=()=>startPlacing('robot');
+    e.append(b); rs.append(e); return;
   }
-  field(rs,'Distance (m)',S.moveDraft.distance,'number',v=>S.moveDraft.distance=v,{min:0.1,step:0.5});
-  field(rs,'Angle (°)',S.moveDraft.angle,'number',v=>S.moveDraft.angle=v,{min:1,step:15});
-  const row=el('div',null,'row'), dist=()=>+S.moveDraft.distance, ang=()=>+S.moveDraft.angle;
-  for(const [label,command,amount] of [['Forward','forward',dist],['Backward','backward',dist],['Turn left','rotate',ang],['Turn right','rotate',()=>-ang()]]){
-    const b=el('button',label); b.onclick=()=>{moveRobot(r,command,amount());side();draw()}; row.append(b);
+  const ul=el('ul',null,'rlist');
+  for(const r of S.robots){
+    const b=el('button',null,'rcard'+(r===S.robot?' on':'')), dot=el('span',null,'dot'), t=taskOf(r), txt=el('span',null,'rtext');
+    dot.style.background=r.color;
+    txt.append(el('b',r.name),el('small',t?`→ ${t.destinationName}`:short(r.level),'mute'));
+    b.append(dot,txt,statePill(r));
+    b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
+    const li=el('li'); li.append(b); ul.append(li);
   }
-  rs.append(row);
+  rs.append(ul);
+  if(S.robot) robotDetail(rs,S.robot);
+  else rs.append(el('p','Select a robot to give it a job, drive it, or change its settings.','mute'));
+}
+// The selected robot: what it is doing, buttons for it, then tabs (Job, Drive, Settings, Faults).
+function robotDetail(a,r){
+  const box=el('div',null,'detail'), head=el('div',null,'dhead'), dot=el('span',null,'dot'), t=taskOf(r);
+  dot.style.background=r.color;
+  const loc=ibtn('locate','','Centre the map on it'); loc.onclick=()=>{focusRobot(r);draw()};
+  const del=ibtn('trash','','Delete this robot','danger'); del.onclick=()=>{if(confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
+  head.append(dot,el('h3',r.name),statePill(r),loc,del); box.append(head);
+  const d=el('dl'), rows=[['Level',short(r.level)],['Position',`${r.position.x.toFixed(2)}, ${r.position.y.toFixed(2)} · ${Math.round(r.orientation)}°`]];
+  if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
+  if(r.blockedBy&&r.blockedBy.length) rows.push(['Blocked by',r.blockedBy.join(', ')]);
+  if(t&&t.note) rows.push(['Now',t.note]);
+  for(const [k,v] of rows) d.append(el('dt',k),el('dd',v));
+  box.append(d);
+  if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
+  actionsRow(box,r);
+  const TABS=[['job','pin','Job'],['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];
+  if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='job';
+  const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
+  for(const [k,icon,label] of TABS){
+    const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
+    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor);
+    b.innerHTML=svg(warn?'alert':icon,14)+`<span>${label}</span>`;
+    b.onclick=()=>{S.rtab=k;store('rtab',k);side()}; tabs.append(b);
+  }
+  box.append(tabs);
+  const body=el('div'); box.append(body);
+  if(S.rtab==='job') taskPanel(body,r); else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
+  a.append(box);
+}
+// Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
+// an emergency stop or a collision.
+function actionsRow(box,r){
+  const t=taskOf(r), m=r.activeMove, row=el('div',null,'row');
+  const add=(icon,label,title,cls,fn)=>{const b=ibtn(icon,label,title,cls);b.onclick=()=>{fn();side();draw()};row.append(b)};
+  if(t||m){
+    if(r.stopped) add('play','Resume','Carry on from where it stopped (robot:start)','primary',()=>resumeRobot(r));
+    else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is until you resume it (robot:stop)','',()=>pauseRobot(r));
+    add('x','Cancel',t?'End the job; the robot stays where it is (task:cancel)':'End the move (robot:move stop)','',()=>t?cancelTask(r,t):moveRobot(r,'stop',0));
+    add('stop','E-stop','Stop at once and end the job; the robot goes to Error (robot:emergency-stop)','danger',()=>stopRobot(r));
+  }
+  if(r.state==='Collision') add('play','Clear collision','Carry on. With the sensor fault still on and the obstacle still there, it drives into it again (robot:start)','primary',()=>clearRobot(r));
+  else if(r.state==='Error'&&robotHealth(r)>0) add('check','Clear error','Make it ready for a new job (robot:start)','primary',()=>clearRobot(r));
+  if(row.children.length) box.append(row);
 }
 function stepText(st){return st.type==='drive'?`Drive on ${S.levels[st.lv].name}: ${st.path.length} nodes`:`Lift ${st.lift!=null?liftName(st.lift)+' ':''}at ${st.at}: ${S.levels[st.from].name} → ${S.levels[st.to].name}`}
+// Job tab: the job it is on (with its route), or a form to give it one.
 function taskPanel(rs,r){
-  rs.append(el('p','Task','sub'));
   const t=taskOf(r);
   if(t){
     const d=el('dl');
-    for(const [k,v] of [['Task ID',t.taskID],['Status',t.status],['Destination',`${t.destinationName} (${t.destinationLevel})`],['Route',`${r.route.length} points`],...(t.note?[['Now',t.note]]:[])]) d.append(el('dt',k),el('dd',v));
-    const ol=el('ol',null,'steps');
-    for(const st of t.steps){
-      const b=el('button',stepText(st));
-      b.onclick=()=>{S.cur=st.type==='drive'?st.lv:st.from;S.sel=null;S.hover=null;if(!S.views[S.cur])fit();side();draw()};
-      const li=el('li'); li.append(b); ol.append(li);
+    for(const [k,v] of [['Job',t.taskID],['Status',t.status],['Destination',`${t.destinationName} (${short(t.destinationLevel)})`],...(t.startedAt?[['Started',clock(t.startedAt)]]:[])]) d.append(el('dt',k),el('dd',v));
+    rs.append(d);
+    if(t.steps&&t.steps.length){
+      rs.append(el('p','Route','sub'));
+      const ol=el('ol',null,'steps');
+      for(const st of t.steps){
+        const b=el('button',stepText(st));
+        b.onclick=()=>{S.cur=st.type==='drive'?st.lv:st.from;S.sel=null;S.hover=null;if(!S.views[S.cur])fit();side();draw()};
+        const li=el('li'); li.append(b); ol.append(li);
+      }
+      rs.append(ol);
     }
-    rs.append(d,ol);
-    stopControls(rs,r,'Cancel task',()=>cancelTask(r,t));
     return;
   }
   const last=S.tasks.filter(x=>x.robotID===r.robotID).pop();
-  if(last) rs.append(el('p',`Last: ${last.taskID} ${last.status}${last.endedAt?` (${endedText(last)})`:''}${last.error?' – '+last.error.failureMessage:''}`,last.status==='Failed'?'msg':'mute'));
-  if(S.picking===r){
-    rs.append(el('p',`Click a node on the map as ${r.name}'s destination. Esc cancels.`,'hint'));
-    const cb=el('button','Cancel'); cb.onclick=()=>{S.picking=null;side()}; rs.append(cb);
-    return;
-  }
+  if(last) rs.append(el('p',`Last job: ${last.taskID} ${last.status}${last.endedAt?` (${endedText(last)})`:''}${last.error?' – '+last.error.failureMessage:''}`,last.status==='Failed'?'msg':'mute'));
   const lab=el('label',null,'field'), sel=el('select');
-  sel.append(new Option('Choose a point of interest…',''));
+  sel.append(new Option('Choose a place…',''));
   S.levels.forEach((L,i)=>{
     if(!L.pois.length) return;
     const g=el('optgroup'); g.label=L.name;
@@ -682,15 +923,44 @@ function taskPanel(rs,r){
   sel.value=S.taskDraft.dest; sel.onchange=()=>{S.taskDraft.dest=sel.value;side()};
   lab.append(el('span','Destination'),sel); rs.append(lab);
   liftField(rs,r);
-  const row=el('div',null,'row'), ab=el('button','Assign task','primary'), pb=el('button','Pick destination on map');
+  const row=el('div',null,'row'), ab=ibtn('play','Start job','Send the robot there (task:assign + robot:navigate)','primary'), pb=ibtn('pin','Pick on map','Click a node on the map as the destination');
   ab.disabled=!S.taskDraft.dest;
   ab.onclick=()=>{
     const v=S.taskDraft.dest, k=v.indexOf('|'), L=S.levels[+v.slice(0,k)], n=L&&L.byId.get(v.slice(k+1));
     if(n) assignTask(r,n,L.name,S.taskDraft.lift);
     side();draw();
   };
-  pb.onclick=()=>{S.picking=r;S.placing=false;S.linking=false;side()};
+  pb.setAttribute('aria-pressed',String(S.picking===r));
+  pb.onclick=()=>{S.picking=S.picking===r?null:r;S.placing=S.placingObs=false;S.linking=false;side();draw()};
   row.append(ab,pb); rs.append(row);
+}
+// Drive tab: single commands (robot:move), when it is not on a job.
+function moveUI(rs,r){
+  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));return}
+  const m=r.activeMove;
+  if(m){
+    rs.append(el('p',(r.stopped?'Paused: ':'')+(m.command==='rotate'?`turning ${m.angle}°, ${Math.round(m.done)}° done`:`${m.command} ${m.distance} m, ${m.done.toFixed(2)} m done`),'hint'));
+    rs.append(el('p','Pause, Cancel move or E-stop it with the buttons above.','mute'));
+    return;
+  }
+  field(rs,'Distance (m)',S.moveDraft.distance,'number',v=>S.moveDraft.distance=v,{min:0.1,step:0.5});
+  field(rs,'Angle (°)',S.moveDraft.angle,'number',v=>S.moveDraft.angle=v,{min:1,step:15});
+  const grid=el('div',null,'drive'), dist=()=>+S.moveDraft.distance, ang=()=>+S.moveDraft.angle;
+  for(const [icon,label,command,amount] of [['up','Forward','forward',dist],['down','Backward','backward',dist],['rotl','Turn left','rotate',ang],['rotr','Turn right','rotate',()=>-ang()]]){
+    const b=ibtn(icon,label,`${label} (robot:move)`); b.onclick=()=>{moveRobot(r,command,amount());side();draw()}; grid.append(b);
+  }
+  rs.append(grid);
+}
+// Settings tab
+function settingsUI(rs,r){
+  field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
+  field(rs,'Speed (m/s)',r.speed,'number',v=>{if(+v>0){r.speed=+v;robotChanged(r,{speed:r.speed})}},{min:0.05,step:0.1});
+  // sensor range: how far it senses obstacles; max detour: how far a reroute may stray from the planned path
+  field(rs,'Sensor range (m)',r.sensorRange,'number',v=>{if(+v>0){r.sensorRange=+v;robotChanged(r,{sensorRange:r.sensorRange})}},{min:0.1,step:0.5});
+  field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
+  field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
+  field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
+  rs.append(el('p',taskOf(r)?'On a job: while it is Waiting, Stuck or Paused you can drag it on the map, out of the way. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
 }
 function liftName(id){const l=((S.levels.root.liftConfig||{}).lifts||[]).find(x=>String(x.id)===String(id));return l&&l.name&&l.name!==String(id)?`${l.name} (${id})`:String(id)}
 // Lift choice when the destination is on another level. Auto takes the nearest lift that goes there.
@@ -707,7 +977,7 @@ function liftField(rs,r){
   sel.disabled=!lifts.size; sel.value=S.taskDraft.lift; sel.onchange=()=>{S.taskDraft.lift=sel.value};
   lab.append(el('span','Lift'),sel); rs.append(lab);
 }
-// Task panel (requirements draft 5.1): every task with its status, newest first.
+// Job times
 function clock(iso){const d=new Date(iso);return isNaN(d)?'':d.toLocaleTimeString()}
 function took(t){
   const s=Math.round((new Date(t.endedAt)-new Date(t.startedAt||t.createdAt))/1000);
@@ -716,24 +986,8 @@ function took(t){
   return h?`${h} h ${m} min`:m?`${m} min ${sec} s`:`${sec} s`;
 }
 function endedText(t){return t.endedAt?`ended ${clock(t.endedAt)}${took(t)?`, took ${took(t)}`:''}`:''}
-function tasksUI(a){
-  const list=[...S.tasks].reverse();
-  const ts=section(a,'tasks',`Tasks (${list.length})`);
-  if(!list.length){ts.append(el('p','No tasks yet. Select a robot to assign one.','mute'));return}
-  const ul=el('ul',null,'robots');
-  for(const t of list){
-    const r=S.robots.find(x=>x.robotID===t.robotID), b=el('button'), dot=el('span',null,'dot');
-    dot.style.background=TASK_COLOR[t.status];
-    b.append(dot,el('span',`${t.taskID} · ${r?r.name:t.robotID||'unassigned'} → ${t.destinationName}`),el('small',t.endedAt?`${t.status} ${clock(t.endedAt)}`:t.status));
-    b.title=[t.error&&t.error.failureMessage,t.endedAt&&`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`].filter(Boolean).join('\n');
-    b.disabled=!r; b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
-    const li=el('li'); li.append(b); ul.append(li);
-  }
-  ts.append(ul);
-}
 
-// Obstacles (requirements draft 10.3): circles on a level, radius in map units. Robots do not react to them yet:
-// no stop, wait or reroute.
+// Obstacles (requirements draft 10.3): circles on a level, radius in map units.
 let obstacleSeq=0;
 function addObstacle(x,y){
   const L=lvl(), radius=+S.obsDraft.radius>0?+S.obsDraft.radius:0.5;
@@ -753,101 +1007,31 @@ function drawObstacles(L){
   for(const o of S.obstacles) if(o.level===L.name) one(o,1);
   if(S.placingObs&&S.obsGhost) one({...S.obsGhost,radius:+S.obsDraft.radius>0?+S.obsDraft.radius:0.5},0.5);
 }
-function obstaclesUI(a){
+function obstaclesSection(a){
   const L=lvl(), here=S.obstacles.filter(o=>o.level===L.name);
-  const os=section(a,'obstacles',`Obstacles (${S.obstacles.length})`);
-  if(S.placingObs){
-    os.append(el('p',`Click on the map to place an obstacle on ${L.name}. Esc cancels.`,'hint'));
-    const cb=el('button','Cancel'); cb.onclick=()=>{S.placingObs=false;S.obsGhost=null;side();draw()}; os.append(cb);
-  }else{
-    field(os,'Radius (m)',S.obsDraft.radius,'number',v=>S.obsDraft.radius=v,{min:0.05,step:0.1});
-    const row=el('div',null,'row'), ab=el('button','Add obstacle on map','primary');
-    ab.onclick=()=>{S.placingObs=true;S.placing=false;S.picking=null;S.linking=false;side();draw()};
-    row.append(ab); os.append(row);
-  }
+  const os=section(a,'obstacles',`Obstacles (${S.obstacles.length})`,'obstacle');
   if(here.length){
     const ul=el('ul',null,'obstacles');
     for(const o of here){
-      const li=el('li'), rm=el('button','Remove'); rm.onclick=()=>{removeObstacle(o);side();draw()};
-      li.append(el('span',`${o.obstacleID} · ${o.x.toFixed(2)}, ${o.y.toFixed(2)} · r ${o.radius} m`),rm); ul.append(li);
+      const li=el('li'), txt=el('span'), rm=ibtn('trash','',`Remove ${o.obstacleID}`,'danger');
+      rm.onclick=()=>{removeObstacle(o);side();draw()};
+      txt.append(el('b',o.obstacleID),' ',el('small',`r ${o.radius} m · ${o.x.toFixed(1)}, ${o.y.toFixed(1)}`));
+      li.append(txt,rm); ul.append(li);
     }
     os.append(ul);
-  }else os.append(el('p',S.obstacles.length?'None on this level.':'No obstacles yet.','mute'));
-  os.append(el('p','Robots drive through obstacles for now (no stop, wait or reroute yet).','mute'));
+  }else os.append(el('p',S.obstacles.length?`None on ${short(L.name)}.`:'No obstacles yet.','mute'));
+  const b=ibtn('obstacle','Add obstacle','Click, then click on the map'); b.onclick=()=>startPlacing('obstacle'); os.append(b);
 }
-
-function side(){
-  let a=$('#side'); a.textContent='';
-  cv.style.cursor=S.placing||S.placingObs||S.picking?'crosshair':'';
-  if(S.error){const p=el('p',S.error,'msg');p.setAttribute('role','alert');a.append(p)}
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a nav graph JSON file to see its levels.','mute'));return}
-  const tools=el('div',null,'sec-tools'), ca=el('button','Collapse all'), ea=el('button','Expand all');
-  ca.onclick=()=>{closed=new Set(SECTIONS);store('closed',JSON.stringify(SECTIONS));side()};
-  ea.onclick=()=>{closed=new Set();store('closed','[]');side()};
-  tools.append(ca,ea); a.append(tools);
-  const root=a;
-  a=section(root,'levels',S.levels.site?'Levels in '+S.levels.site:'Levels');
-  const lv=el('div',null,'levels');
-  S.levels.forEach((L,i)=>{
-    const b=el('button',null,'level'); b.setAttribute('aria-pressed',String(i===S.cur));
-    b.append(el('span',L.name),el('small',(L.floor!=null?`floor ${L.floor}, `:'')+`${L.list.length} nodes`));
-    b.onclick=()=>{S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw()};
-    if(S.levels.length>1){
-      const after=e=>{const r=b.getBoundingClientRect();return e.clientY>r.top+r.height/2};
-      b.draggable=true; b.title='Drag to reorder (or Alt+↑ / Alt+↓)';
-      b.ondragstart=e=>{dragLv=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',L.name);b.classList.add('dragging')};
-      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging')};
-      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const z=after(e);b.classList.toggle('drop-before',!z);b.classList.toggle('drop-after',z)};
-      b.ondragleave=()=>b.classList.remove('drop-before','drop-after');
-      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const f=dragLv;let to=i+(after(e)?1:0);if(f<to)to--;dragLv=null;moveLevel(f,to)};
-      b.onkeydown=e=>{if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const to=i+(e.key==='ArrowUp'?-1:1);moveLevel(i,to);const nb=$('#side .levels').children[to];if(nb)nb.focus()};
-    }
-    lv.append(b);
-  });
-  a.append(lv);
-  if(S.levels.length>1) a.append(el('small',orderChanged()?'Level order changed (unsaved). Undo puts it back.':'Drag a level to change the order.','mute'));
-  const L=lvl();
-  robotsUI(root);
-  tasksUI(root);
-  obstaclesUI(root);
-  a=section(root,'show','Show');
-  for(const [k,t] of [['wp','Waypoints'],['labels','Point of interest names'],['sensors','Robot sensor ranges'],['edit','Edit mode: drag nodes to move them'],...(S.edit?[['add','Add nodes: click empty space to place one (linked to the selected node), or click a link to insert one into it'],['connect','Connect nodes: select a node, then click others to link them in a chain (click a linked pair again to unlink). Shift+click does the same without this on.'],['del','Delete: click a link to remove it, or a node to remove it with its links. The Delete key removes the selected node.']]:[]),...(L.overlay?[['plan','Floor plan image']]:[])]){
+function viewSection(a){
+  const L=lvl(), s=section(a,'show','View','eye');
+  for(const [k,t] of [['wp','Waypoints'],['labels','Place names'],...(S.mode==='test'?[['sensors','Robot sensor ranges']]:[]),...(L.overlay?[['plan','Floor plan']]:[])]){
     const lab=el('label',null,'opt'), c=el('input'); c.type='checkbox'; c.checked=S[k];
-    c.onchange=()=>{S[k]=c.checked;if(k==='edit'){if(!c.checked){S.add=false;S.connect=false;S.del=false;S.linking=false}side()}
-      if(c.checked&&k==='del'){S.add=false;S.connect=false;side()} if(c.checked&&(k==='add'||k==='connect')&&S.del){S.del=false;side()} draw()}; lab.append(c,el('span',t)); a.append(lab);
+    c.onchange=()=>{S[k]=c.checked;draw()}; lab.append(c,el('span',t)); s.append(lab);
   }
-  a=section(root,'level','This level');
-  const dl=el('dl');
-  for(const [k,v] of [['Nodes',L.list.length],['Edges',L.edges.length],['Points of interest',L.pois.length],['Lift links',L.list.filter(n=>n.out.length).length]]) dl.append(el('dt',k),el('dd',v));
-  a.append(dl);
-  if(editedLevel(L)){
-    const add=L.list.filter(n=>n.added).length, mv=L.list.filter(n=>!n.added&&(n.x!==n.ox||n.y!==n.oy)).length, del=L.origList.filter(n=>L.byId.get(n.id)!==n).length;
-    a.append(el('p',`Unsaved edits on this level: ${add} added, ${mv} moved, ${del} deleted. Press Save to write them to the file.`,'mute'));
-    const rb=el('button','Reset all edits on this level'); rb.onclick=()=>{remember(L);resetLevel(L);side();draw()}; a.append(rb);
-  }
-  if(L.skipped||L.zero){
-    a.append(el('p',[L.skipped?`${L.skipped} links to other levels skipped.`:'',L.zero?`${L.zero} zero-length edges.`:''].filter(Boolean).join(' '),'mute'));
-  }
-  if(S.sel){
-    const n=S.sel; a=section(root,'selected','Selected node');
-    const d=el('dl');
-    for(const [k,v] of [['Node',n.id],['Name',n.poi||'(waypoint)'],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
-    a.append(d);
-    const row=el('div',null,'row');
-    for(const [k,t] of [['start','Use as start'],['dest','Use as destination']]){
-      const b=el('button',t); b.onclick=()=>{S[k]={lv:S.cur,node:n};replan();side();draw()}; row.append(b);
-    }
-    a.append(row);
-    if(S.edit){
-      const r2=el('div',null,'row');
-      const lb=el('button',S.linking?'Click another node…':'Link or unlink…'); lb.onclick=()=>{S.linking=!S.linking;side()}; r2.append(lb);
-      const db=el('button','Delete node'); db.onclick=()=>{remember(L);removeNode(L,n);side();draw()}; r2.append(db);
-      a.append(r2);
-    }
-  }
-  routeUI(root);
-  a=section(root,'pois',`Points of interest (${L.pois.length})`);
-  const f=el('input'); f.type='search'; f.placeholder='Filter by name'; f.value=S.filter; f.setAttribute('aria-label','Filter points of interest');
+}
+function poisSection(a){
+  const L=lvl(), s=section(a,'pois',`Places (${L.pois.length})`,'pin');
+  const f=el('input'); f.type='search'; f.placeholder='Find a place'; f.value=S.filter; f.setAttribute('aria-label','Find a place');
   const ul=el('ul',null,'places');
   const fill=()=>{
     ul.textContent='';
@@ -858,7 +1042,109 @@ function side(){
     }
   };
   f.oninput=()=>{S.filter=f.value;fill()};
-  fill(); a.append(f,ul);
+  fill(); s.append(f,ul);
+}
+// Edit map mode: what the tools do, this level's edits, the selected node, and the route tester.
+function editUI(root){
+  const L=lvl();
+  let a=section(root,'howto','How to edit','edit');
+  const ul=el('ul',null,'howto');
+  for(const [icon,text] of [['cursor','Select & move: click a node to select it, drag it to move it.'],['plus','Add node: click empty space, or click a link to insert a node into it.'],
+    ['link','Connect: select a node, then click others to link them (Shift+click does it too).'],['trash','Delete: click a link or a node. The Delete key removes the selected node.'],
+    ['save','Undo, Redo and Save are in the top bar. Save writes a copy named …_edited.json.']]){
+    const li=el('li'); li.innerHTML=svg(icon,14)+`<span>${esc(text)}</span>`; ul.append(li);
+  }
+  a.append(ul);
+  a=section(root,'level','This level','layers');
+  const dl=el('dl');
+  for(const [k,v] of [['Nodes',L.list.length],['Links',L.edges.length],['Places',L.pois.length],['Lift links',L.list.filter(n=>n.out.length).length]]) dl.append(el('dt',k),el('dd',v));
+  a.append(dl);
+  if(editedLevel(L)){
+    const add=L.list.filter(n=>n.added).length, mv=L.list.filter(n=>!n.added&&(n.x!==n.ox||n.y!==n.oy)).length, del=L.origList.filter(n=>L.byId.get(n.id)!==n).length;
+    a.append(el('p',`Unsaved edits on this level: ${add} added, ${mv} moved, ${del} deleted. Press Save to write them to the file.`,'mute'));
+    const rb=ibtn('reset','Reset all edits on this level','Put this level back as it was loaded'); rb.onclick=()=>{remember(L);resetLevel(L);side();draw()}; a.append(rb);
+  }
+  if(L.skipped||L.zero){
+    a.append(el('p',[L.skipped?`${L.skipped} links to other levels skipped.`:'',L.zero?`${L.zero} zero-length edges.`:''].filter(Boolean).join(' '),'mute'));
+  }
+  if(S.sel){
+    const n=S.sel; a=section(root,'selected','Selected node','pin');
+    const d=el('dl');
+    for(const [k,v] of [['Node',n.id],['Name',n.poi||'(waypoint)'],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
+    a.append(d);
+    const row=el('div',null,'row');
+    for(const [k,t,icon] of [['start','Route from here','route'],['dest','Route to here','pin']]){
+      const b=ibtn(icon,t,`Use this node as the route tester's ${k==='start'?'start':'destination'}`); b.onclick=()=>{S[k]={lv:S.cur,node:n};replan();side();draw()}; row.append(b);
+    }
+    a.append(row);
+    const r2=el('div',null,'row');
+    const lb=ibtn('link',S.linking?'Click another node…':'Link or unlink…','Then click another node'); lb.setAttribute('aria-pressed',String(!!S.linking)); lb.onclick=()=>{S.linking=!S.linking;side();draw()}; r2.append(lb);
+    const db=ibtn('trash','Delete node','Remove this node and its links','danger'); db.onclick=()=>{remember(L);removeNode(L,n);side();draw()}; r2.append(db);
+    a.append(r2);
+  }
+  routeUI(root);
+}
+
+// ---------- right panel: jobs ----------
+function jobsUI(){
+  const a=$('#jobs'); a.textContent='';
+  const active=S.tasks.filter(t=>ACTIVE.has(t.status)), head=el('div',null,'jhead'), h=el('h2');
+  h.innerHTML=svg('jobs')+'<span>Jobs</span>'; head.append(h);
+  const seg=el('div',null,'seg small'); seg.setAttribute('role','tablist');
+  for(const [k,label,n] of [['active','Active',active.length],['all','All',S.tasks.length]]){
+    const b=el('button',`${label} ${n}`); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.jobFilter===k));
+    b.onclick=()=>{S.jobFilter=k;store('jobs.filter',k);jobsUI()}; seg.append(b);
+  }
+  head.append(seg); a.append(head);
+  const list=[...S.tasks].reverse().filter(t=>S.jobFilter==='all'||ACTIVE.has(t.status));
+  if(!list.length){
+    const e=el('div',null,'emptybox');
+    e.innerHTML=svg('jobs',34)+`<p>${S.tasks.length?'No active jobs.':'No jobs yet.'}</p><p>Select a robot, open its <b>Job</b> tab, choose a destination and press <b>Start job</b>.</p>`;
+    a.append(e); return;
+  }
+  for(const t of list) a.append(jobCard(t));
+}
+function jobCard(t){
+  const r=S.robots.find(x=>x.robotID===t.robotID), color=TASK_COLOR[t.status]||'#64748b';
+  const c=el('div',null,'card job'+(r&&r===S.robot?' on':'')), live=!!(r&&ACTIVE.has(t.status)&&r.activeTask===t.taskID);
+  const top=el('div',null,'jtop'); top.append(pill(t.status,color,TASK_ICON[t.status]),el('span',t.taskID,'mute'));
+  const main=el('div',null,'jmain'), dot=el('span',null,'dot'), to=el('span',null,'to');
+  dot.style.background=r?r.color:'#94a3b8';
+  to.innerHTML=svg('pin',14)+`<span>${esc(t.destinationName)}</span>`;
+  main.append(dot,el('span',r?r.name:t.robotID||'unassigned'),el('span','→','mute'),to,el('small',short(t.destinationLevel),'mute'));
+  c.append(top,main);
+  if(live) c.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||color));
+  else if(t.status==='Completed') c.append(progressBar(1,null,color));
+  const info=t.error?t.error.failureMessage:live?(t.note||`${r.name} is ${r.state.toLowerCase()}`):t.outcome||t.note;
+  if(info) c.append(el('p',info,'jnote'));
+  const time=t.endedAt?`${t.status==='Completed'?'Done':'Ended'} ${clock(t.endedAt)}${took(t)?` · took ${took(t)}`:''}`:t.startedAt?`Started ${clock(t.startedAt)}`:`Created ${clock(t.createdAt)}`;
+  const foot=el('div',null,'jfoot'); foot.innerHTML=svg('clock',12)+`<span>${esc(time)}</span>`; c.append(foot);
+  if(live){
+    const act=el('div',null,'jact'), add=(icon,label,title,cls,fn)=>{const b=ibtn(icon,label,title,cls);b.onclick=e=>{e.stopPropagation();fn();side();draw()};act.append(b)};
+    add('locate','','Show it on the map','',()=>{S.robot=r;focusRobot(r)});
+    if(r.stopped) add('play','Resume','Carry on (robot:start)','primary',()=>resumeRobot(r));
+    else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is (robot:stop)','',()=>pauseRobot(r));
+    add('x','Cancel','End the job (task:cancel)','',()=>cancelTask(r,t));
+    c.append(act);
+  }
+  c.title=t.endedAt?`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`:'';
+  c.onclick=()=>{if(!r)return;S.robot=r;S.rtab='job';focusRobot(r);side();draw()};
+  return c;
+}
+
+function side(){
+  const a=$('#side'), edit=S.mode==='edit';
+  a.textContent='';
+  cv.style.cursor=S.placing||S.placingObs||S.picking||(edit&&S.tool!=='move')?'crosshair':'';
+  updateHeader(); banner();
+  if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
+  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();saveState();return}
+  msgUI(a);
+  levelsSection(a);
+  if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
+  viewSection(a);
+  poisSection(a);
+  jobsUI();
   saveState();
 }
 
@@ -1095,6 +1381,7 @@ $('#save').onclick=save;
 $('#undo').onclick=undo; $('#redo').onclick=redo;
 addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(S.placing||S.placingObs||S.picking)){S.placing=false;S.placingObs=false;S.picking=null;S.ghost=null;S.obsGhost=null;side();draw();return}
+  if(e.key==='Escape'&&S.mode==='edit'&&(S.linking||S.tool!=='move')){setTool('move');return}
   if((e.key==='Delete'||e.key==='Backspace')&&S.edit&&S.sel&&!e.target.matches('input,select,textarea')){e.preventDefault();remember(lvl());removeNode(lvl(),S.sel);S.hover=null;side();draw();return}
   if(!(e.ctrlKey||e.metaKey)) return;
   const k=e.key.toLowerCase();

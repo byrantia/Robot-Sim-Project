@@ -12,12 +12,23 @@
 5. Server terminal log: `LOG=all` (PowerShell: `$env:LOG='all'`) for every movement update, `LOG=off` for none.
 
 ## What to try
-1. The page loads the nav graph in `data/` and sends it to the server (top bar shows "Server: connected").
-2. Robots > Add robot on map. The server creates it and gives it its ID.
-3. Select the robot, choose a destination (and a lift, if it is on another level), press **Assign task**.
-   The page sends `task:assign` (creates the job) and then `robot:navigate` (the robot takes it and drives).
-4. Add a second robot and send both across the same crossing or corridor: one waits (Waiting) and carries on by itself.
-5. **Stop** pauses (Paused) until **Resume**; **Cancel task** ends the job; **Emergency stop** puts the robot in Error.
+The page has two modes, switched at the top left: **Test** (robots, obstacles, jobs) and **Edit map** (the map itself).
+A bar over the map always says what a click on the map will do.
+1. Open a map with **Open map**, or put one in `data/` to load it automatically. The top bar shows **● Connected**
+   once the server has it.
+2. In **Test** mode, press **Add robot** in the top bar, then click on the map. The bar over the map holds its name,
+   speed and heading. The server creates it and gives it its ID.
+3. Select the robot in the left panel. In its **Job** tab, choose a destination (and a lift, if it is on another
+   level), then press **Start job**, or use **Pick on map**. The page sends `task:assign`, then `robot:navigate`.
+4. The **Jobs** panel on the right shows every job: status, robot, destination, progress, what it is doing now, and
+   when it started and ended. Active jobs have Pause, Cancel and Locate buttons. You can filter Active or All.
+5. The robot's card has **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Job**, **Drive**
+   (`robot:move`), **Settings** and **Faults**.
+6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
+   crossing or corridor: one waits (Waiting) and carries on by itself.
+7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
+   drag levels into a new order. **Esc** goes back to Select & move.
+8. The buttons at the top left and right hide or show the left panel and the Jobs panel.
 
 ## Replies (draft 7.5)
 `{ success: true, data }` or `{ success: false, failureCode, failureMessage }`
