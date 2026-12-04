@@ -23,7 +23,7 @@
   };
   // Live updates rebuild the side panel, but not while you are typing in one of its boxes (or in the bar over the
   // map): that would take you out of the box after every key. The rebuild then waits until you leave the box.
-  const typing = () => document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]), #side select, #side textarea, #banner input');
+  const typing = () => sliding || (document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]):not([type=range]), #side select, #side textarea, #banner input'));
   let stale = false;
   const refresh = () => { if (typing()) stale = true; else { stale = false; side(); } };
   for (const box of ['#side', '#banner']) $(box).addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) refresh(); }, 0));

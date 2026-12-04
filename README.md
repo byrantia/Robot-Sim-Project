@@ -102,7 +102,7 @@ no further than that.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
 ## Faults (motor / wheel / sensor failure)
-`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the robot panel's **Faults** fields.
+`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the robot's **Faults** tab (sent when you let go).
 - **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
   motor 50 % and wheel 50 % means a quarter of its speed.
 - **100 %:** it cannot move.
