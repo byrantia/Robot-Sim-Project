@@ -436,7 +436,7 @@ function drawRobots(L,c){
       ctx.fillStyle=c.bg; ctx.fillRect(bx-1,by-1,w+2,6); ctx.fillStyle=battColor(bv); ctx.fillRect(bx,by,w*bv/100,4);
       ctx.strokeStyle=css('--edge'); ctx.lineWidth=1; ctx.strokeRect(bx-0.5,by-0.5,w+1,5)}
     const hp=robotHealth(r);
-    if(hp<1||(r.faults&&r.faults.sensor)){   // a fault: amber (slower, or a sensor fault), red when it cannot move
+    if(hp<1||(r.faults&&(r.faults.sensor||r.faults.map))){   // a fault: amber (slower, sensor or map fault), red when it cannot move
       ctx.save(); const bx=x+rad*0.75, by=y-rad*0.75;
       ctx.fillStyle=hp<=0?css('--err'):'#d97706'; ctx.strokeStyle=c.bg; ctx.lineWidth=2;
       ctx.beginPath(); ctx.arc(bx,by,7,0,7); ctx.fill(); ctx.stroke();
@@ -671,6 +671,10 @@ function durationPicker(seconds,onchange){
   function show(){split(total).forEach((v,k)=>{if(document.activeElement!==boxes[k]||boxes[k].value==='')boxes[k].value=String(v)})}
   show(); return wrap;
 }
+// Charging places on the map: nodes with "charg" in their id or name (the same rule as the server).
+function chargers(){const out=[];for(const L of S.levels)for(const n of L.list)if(/charg/i.test(n.id+' '+(n.poi||'')))out.push({L,n});return out}
+// Carry a robot by hand to (x, y) on level L, on any level (robot:localize). The map follows it.
+function carryTo(r,L,x,y){r.level=L.name;r.position={x,y,z:L.z};S.robot=r;robotMoved(r);focusRobot(r);side();draw()}
 function battColor(v){return v<=20?css('--err'):v<=50?'#d97706':'#16a34a'}
 function battBadge(r){const v=Math.round(r.battery??100), s=el('span',null,'batt');s.style.setProperty('--c',battColor(v));s.innerHTML=svg('battery',13)+`<span>${v}%</span>`;s.title=`Battery ${v}%`;return s}
 function nextColor(){return ROUTE_COLORS.find(c=>!S.robots.some(r=>r.color===c))||ROUTE_COLORS[S.robots.length%ROUTE_COLORS.length]}
@@ -729,7 +733,7 @@ function robotChanged(r,fields){}
 // Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
 // multiply); at 100% it cannot move. A sensor fault (yes / no): it cannot sense obstacles or walls and drives into
 // them (Collision). Here it only marks the robot; api.js sends it to the server.
-function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false};r.faults[type]=value}
+function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false,map:false};r.faults[type]=value}
 function robotHealth(r){const f=r.faults||{};return (1-(f.motor||0)/100)*(1-(f.wheel||0)/100)}
 // A 0-100 % slider with its value beside it: amber while the robot is only slowed, red at 100 % (it cannot move).
 // The value is sent when the slider is let go (or changed with the keys); while it is dragged the panel is not rebuilt.
@@ -752,9 +756,15 @@ function faultUI(rs,r){
   cb.onchange=()=>{robotFault(r,'sensor',cb.checked);side();draw()};
   lab.append(cb,' Sensor fault'); rs.append(lab);
   if(f.sensor) rs.append(el('p','Cannot sense obstacles or walls: it does not slow down, stop or go round them, and drives into them (Collision).','msg'));
+  // map switch fault: after a lift it keeps using the map of the floor it came from
+  const ml=el('label',null,'opt'), mb=el('input'); mb.type='checkbox'; mb.checked=!!f.map;
+  mb.onchange=()=>{robotFault(r,'map',mb.checked);side();draw()};
+  ml.append(mb,' Map switch fault'); rs.append(ml);
+  if(f.map) rs.append(el('p',r.mapLevel?`Its map did not switch: it is on ${r.level.split('#').pop()} but still using ${r.mapLevel.split('#').pop()}'s map. It stops for real walls and obstacles. Untick to switch the map: it then plans again.`
+    :'After a lift its map will not switch: it keeps using the map of the floor it came from.','msg'));
   const h=robotHealth(r);
   rs.append(el('p',h<=0?'Cannot move. Lower a fault below 100% and it carries on by itself.'
-    :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
+    :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:f.sensor||f.map?'No motor or wheel fault: it drives at full speed.':'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
 }
 // Low-level move (requirements draft 8.3 robot:move). Here it happens at once; api.js sends it to the server,
 // which drives the robot there over time. amount: metres for forward / backward, degrees for rotate (+ left, - right).
@@ -927,11 +937,17 @@ function robotDetail(a,r){
   if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
   if(r.blockedBy&&r.blockedBy.length) rows.push(['Blocked by',r.blockedBy.join(', ')]);
   if(t&&t.note) rows.push(['Now',t.note]);
+  if(r.mapLevel) rows.push(['Map in use',`${short(r.mapLevel)}'s map (did not switch)`]);
   const bv=r.battery??100; rows.push(['Battery',r.state==='Offline'?'0% (empty)':r.state==='Charging'?`${Math.round(bv)}% (charging)`:`${Math.round(bv)}% · ${dur(bv/100*(r.runtime||8*3600))} left`]);
   for(const [k,v] of rows) d.append(el('dt',k),el('dd',v));
   box.append(d);
   {const bb=progressBar(bv/100,null,battColor(bv)); bb.title=`Battery ${Math.round(bv)}%`; box.append(bb)}
-  if(r.state==='Offline'){const p=el('p',null,'msg');p.innerHTML=svg('power',14)+'<span>Battery empty: it is <b>offline</b> and takes no commands. Drag it onto a charging place: it charges to 100% at once and comes back online.</span>';box.append(p)}
+  if(r.state==='Offline'){
+    const p=el('p',null,'msg');p.innerHTML=svg('power',14)+'<span>Battery empty: it is <b>offline</b> and takes no commands. Carry it to a charging place (or drag it onto one): it charges to 100% at once and comes back online.</span>';box.append(p);
+    const cs=chargers();
+    if(cs.length){const row=el('div',null,'row');for(const {L,n} of cs.slice(0,6)){const b=ibtn('bolt',`Carry to ${n.poi||n.id}${S.levels.length>1?` (${short(L.name)})`:''}`,`Put it on ${n.poi||n.id}, on ${L.name}`,'primary');b.onclick=()=>carryTo(r,L,n.x,n.y);row.append(b)}box.append(row)}
+    else box.append(el('p','This map has no charging place (a node with “charg” in its name).','mute'));
+  }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
   const TABS=[['job','pin','Job'],['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];
@@ -939,7 +955,7 @@ function robotDetail(a,r){
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
     const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
-    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor);
+    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor||f.map);
     b.innerHTML=svg(warn?'alert':icon,14)+`<span>${label}</span>`;
     b.onclick=()=>{S.rtab=k;store('rtab',k);side()}; tabs.append(b);
   }
@@ -1035,6 +1051,14 @@ function settingsUI(rs,r){
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
   field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
+  // carry it to another level by hand: it is put on the node there nearest where it is, and the map follows it
+  if(!taskOf(r)&&!r.activeMove&&S.levels.length>1){
+    const lab=el('label',null,'field'), sel=el('select');
+    for(const L of S.levels) sel.append(new Option(L.name,L.name));
+    sel.value=r.level; sel.title='Pick a level to carry the robot there (it is put on the nearest node)';
+    sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
+    lab.append(el('span','Carry to level'),sel); rs.append(lab);
+  }
   // how long a full battery lasts: scroll the boxes; sent to the robot once you stop for half a second
   const lasts=el('p',`A full battery lasts ${dur(r.runtime||8*3600)}. At 0% it is Offline until it is put on a charging place.`,'mute');
   {const row=el('div',null,'field'); row.style.gridTemplateColumns='1fr'; row.style.gap='4px'; row.append(el('span','Runs for (how long a full battery lasts)'),durationPicker(r.runtime||8*3600,v=>{

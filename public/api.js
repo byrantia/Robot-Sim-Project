@@ -116,7 +116,7 @@
   };
   // Dragging a robot moves it on the server too (robot:localize). A robot on a task cannot be moved: it snaps back.
   robotMoved = function (r) {
-    call('robot:localize', { robotID: r.robotID, position: { x: r.position.x, y: r.position.y } }).then((res) => {
+    call('robot:localize', { robotID: r.robotID, level: r.level, position: { x: r.position.x, y: r.position.y } }).then((res) => {
       if (res.success) { Object.assign(r, res.data); side(); draw(); return; }
       fail(r, res);
       call('robot:get', { robotID: r.robotID }).then((g) => { if (g.success) { Object.assign(r, g.data); side(); draw(); } });
@@ -135,7 +135,7 @@
   // Faults set in the panel go to the server (robot:fault); its robot:update brings the result back.
   robotFault = function (r, type, value) {
     const p = { robotID: r.robotID, type };
-    if (type === 'sensor') p.active = !!value; else p.severity = value;   // sensor: yes / no; motor, wheel: %
+    if (type === 'sensor' || type === 'map') p.active = !!value; else p.severity = value;   // sensor, map: yes / no; motor, wheel: %
     call('robot:fault', p).then((res) => { if (!res.success) fail(r, res); });
   };
   // Clear error (after an emergency stop) or Clear collision (after a sensor fault crash): robot:start.

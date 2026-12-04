@@ -83,7 +83,7 @@ class Engine extends EventEmitter {
   reset(forgetRobots = false) {
     this.tasks.clear(); this.taskSeq = 0; this.motion.clear(); this.broken.clear();
     if (forgetRobots) { this.robots.clear(); this.starts.clear(); this.robotSeq = 0; }
-    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false }, battery: 100 });
+    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false, map: false }, mapLevel: null, battery: 100 });
     for (const r of this.robots.values()) r.state = this._rest(r);
     this.emit('sim:state', 'reset'); this.emit('robots:snapshot', this.snapshot());
     return ok();
@@ -111,8 +111,9 @@ class Engine extends EventEmitter {
       activeMove: null,   // the robot:move command it is carrying out: { command, distance | angle, done }
       stopped: false,     // paused by robot:stop (holds its task or move until robot:start)
       // physical faults (robot:fault): motor / wheel %: slower, and at 100 it cannot move; sensor: it cannot sense
-      // obstacles or walls, so it drives into them (Collision)
-      faults: { motor: 0, wheel: 0, sensor: false },
+      // obstacles or walls, so it drives into them (Collision); map: after a lift its map does not switch
+      faults: { motor: 0, wheel: 0, sensor: false, map: false },
+      mapLevel: null,     // with a map switch fault: the level whose map it is still using (null: its own level's)
       // battery: % left; runtime: how long (s) a full battery lasts. It drains while the robot is not charging; at 0 it
       // is Offline until it is put on a charging place (where it is charged to 100 % at once)
       battery: p.battery ?? 100, runtime: p.runtime === undefined ? DEFAULT_RUNTIME : parseDuration(p.runtime),
@@ -251,7 +252,8 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     if (r.state === 'Offline') return this._offlineFail(r);
     if (p.type === 'sensor') return this._sensorFault(r, p);
-    if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(', ')} or sensor.`);
+    if (p.type === 'map') return this._mapFault(r, p);
+    if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(', ')}, sensor or map.`);
     if (!(isNum(p.severity) && p.severity >= 0 && p.severity <= 100)) return fail(C.INVALID, 'severity must be a number from 0 (no fault) to 100 (cannot move).');
     r.faults[p.type] = p.severity;
     const t = r.activeTask && this.tasks.get(r.activeTask), health = this._health(r), id = r.robotID;
@@ -283,8 +285,69 @@ class Engine extends EventEmitter {
     this._pushRobot(r);
     return ok(clone(r));
   }
+  // Map switch fault (robot:fault { robotID, type: 'map', active: true | false }): when the robot comes out of a lift its
+  // map does not switch to the new floor. It thinks it is at the same spot on the floor it came from, and drives the
+  // route that floor's map gives it, on the real floor (_lose). Its sensors still work: when a real wall or obstacle
+  // is in the way it stops in front of it (Stuck), and it does not reroute (it has no right map to do it with).
+  // active false: its map switches to the floor it is on, and it plans again from where it is (_relocate).
+  _mapFault(r, p) {
+    if (typeof p.active !== 'boolean') return fail(C.INVALID, 'active must be true (the map does not switch) or false (it does).');
+    r.faults.map = p.active;
+    const m = this.motion.get(r.robotID), t = r.activeTask && this.tasks.get(r.activeTask);
+    if (!p.active && m && m.lost && t) this._relocate(r, m, t);
+    else if (t) { t.note = p.active ? 'Map switch fault: after a lift it will keep using the map of the floor it came from.' : 'Map switch fault cleared.'; this._pushTask(t); }
+    this._pushRobot(r);
+    return ok(clone(r));
+  }
+  // Came out of a lift onto r.level, still using mapLevel's map: its route is now that map's route, from the same spot
+  // to the node there nearest the destination's spot, and on to that spot, driven on the real floor.
+  _lose(r, m, t, mapLevel) {
+    const real = r.level, here = { x: r.position.x, y: r.position.y };
+    const dest = (this.nav.graph[t.level] && this.nav.graph[t.level].nodes.get(t.node)) || here;
+    let goal = null, best = Infinity;
+    for (const [id, n] of this.nav.graph[mapLevel].nodes) { const d = Math.hypot(n.x - dest.x, n.y - dest.y); if (d < best) { best = d; goal = id; } }
+    const plan = goal ? planRoute(this.nav, { level: mapLevel, ...here }, { level: mapLevel, node: goal }, null) : { error: 'no nodes' };
+    const pts = plan.error ? [] : plan.route.filter((q) => q.level === mapLevel);
+    pts.push({ x: dest.x, y: dest.y });
+    r.route = pts.map((q) => ({ level: real, nodeID: null, mapNode: q.nodeID || null, x: q.x, y: q.y, z: this._z(real), lost: true }));
+    r.routeIndex = 0; r.mapLevel = mapLevel;
+    Object.assign(m, { total: m.travelled + routeLength(r), lost: { map: mapLevel, stopped: false }, avoid: null, claim: null });
+    t.note = `Map did not switch: it is on ${real} but still using ${mapLevel}'s map, so it follows that map's route.`;
+    this._pushTask(t); this._pushRobot(r);
+  }
+  // Its map switches to the floor it is on: it plans again from where it is, and carries on.
+  _relocate(r, m, t) {
+    const plan = planRoute(this.nav, { level: r.level, x: r.position.x, y: r.position.y }, { level: t.level, node: t.node }, t.lift);
+    if (plan.error) { t.note = `Map switched to ${r.level}, but there is no route from here: ${plan.error}`; this._pushTask(t); return; }
+    t.steps = plan.steps;
+    r.route = plan.route.map((q) => ({ ...q, z: this._z(q.level) })); r.routeIndex = 0; r.mapLevel = null; r.blockedBy = [];
+    Object.assign(m, { total: m.travelled + routeLength(r), lost: null, avoid: null, claim: null,
+      planned: [{ level: r.level, x: r.position.x, y: r.position.y }, ...r.route] });
+    if (r.state === 'Stuck') { r.state = 'Moving'; t.status = 'Running'; }
+    t.note = `Map switched to ${r.level}: route planned again from here.`;
+    this._pushTask(t);
+  }
+  // Driving with the wrong floor's map: how far it can go before it must stop for a real obstacle or wall (STOP_GAP
+  // short of touching it; its whole route is checked against the real floor plan). { at, o } or { at, wall } or null.
+  _lostBlock(r, obs, reach) {
+    const b = firstBlock(r, obs);
+    const w = this._wallAhead(r, Math.min(b ? b.at + STOP_GAP : Infinity, reach + STOP_GAP + 0.05));
+    if (w != null && (!b || w - STOP_GAP < b.at)) return { at: Math.max(0, w - STOP_GAP), wall: true };
+    return b;
+  }
+  // ... and it has stopped there: Stuck, until the thing is moved, the map fault is cleared, or it is moved by hand.
+  _lostStop(r, m, t, block) {
+    m.lost.stopped = true;
+    const what = block.wall ? 'a wall' : block.o.obstacleID;
+    r.state = 'Stuck'; r.blockedBy = block.wall ? [] : [block.o.obstacleID];
+    const note = `Map did not switch: it is on ${r.level} but still using ${m.lost.map}'s map, and ${what} is in the way, so it stopped. Clear the map switch fault (it then plans again on the right map) or move it by hand.`;
+    if (t) { t.status = 'Waiting'; t.note = note; this._pushTask(t); }
+    this._pushRobot(r);
+    this.emit('collision:event', { robotIDs: [r.robotID], type: block.wall ? 'wall' : 'obstacle', obstacleIDs: block.wall ? [] : [block.o.obstacleID],
+      response: 'stop', message: note, level: r.level, position: clone(r.position) });
+  }
   _faultText(r) {
-    const list = [...FAULTS.filter((k) => r.faults[k] > 0).map((k) => `${k} fault ${r.faults[k]}%`), ...(r.faults.sensor ? ['sensor fault'] : [])].join(', ');
+    const list = [...FAULTS.filter((k) => r.faults[k] > 0).map((k) => `${k} fault ${r.faults[k]}%`), ...(r.faults.sensor ? ['sensor fault'] : []), ...(r.faults.map ? ['map switch fault'] : [])].join(', ');
     return list ? list[0].toUpperCase() + list.slice(1) : 'No fault';
   }
   _collided(r) { return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has had a collision. Clear it with robot:start (it carries on), or move it by hand.`); }
@@ -353,6 +416,7 @@ class Engine extends EventEmitter {
     if (p.level !== undefined) r.level = p.level;
     r.position = { x: pos.x, y: pos.y, z: this._z(r.level) ?? r.position.z };
     if (p.orientation !== undefined) r.orientation = p.orientation;
+    r.mapLevel = null;   // put down by hand: it knows where it is again
     if (['Idle', 'Charging'].includes(r.state)) r.state = this._rest(r);
     else if (r.state === 'Offline' && this._rest(r) === 'Charging') this._recharge(r);
     this.starts.set(r.robotID, { level: r.level, position: clone(r.position), orientation: r.orientation });
@@ -366,6 +430,21 @@ class Engine extends EventEmitter {
     if (!r.stopped && !this.broken.has(r.robotID) && !['Waiting', 'Stuck', 'Collision'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state} on ${r.activeTask}. Pause it (robot:stop) to move it by hand.`);
     if (m.lift != null) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is in a lift.`);
     const level = p.level ?? r.level, at = { level, x: p.position.x, y: p.position.y };
+    // lost (map switch fault still on): moving it does not switch its map, it plans with the wrong map again
+    if (m.lost && r.faults.map) {
+      r.level = level;
+      r.position = { x: at.x, y: at.y, z: this._z(level) ?? r.position.z };
+      if (p.orientation !== undefined) r.orientation = p.orientation;
+      Object.assign(r, { routeProgress: 0, blockedBy: [] });
+      Object.assign(m, { travelled: 0, avoid: null, traffic: null, claim: null, evade: null, crash: false });
+      this._lose(r, m, t, m.lost.map);
+      t.note = `Moved by hand to (${at.x.toFixed(2)}, ${at.y.toFixed(2)}), but its map has still not switched: it is on ${level} and still follows ${m.lost.map}'s map. Clear the map switch fault to switch it.`;
+      if (r.stopped) Object.assign(m.stopped, { state: 'Moving', status: 'Running' });
+      else if (this.broken.has(r.robotID)) Object.assign(this.broken.get(r.robotID), { state: 'Moving', status: 'Running' });
+      else { r.state = 'Moving'; t.status = 'Running'; }
+      this._pushTask(t); this._pushRobot(r);
+      return ok(clone(r));
+    }
     // its route on from there (it must have one, or it is not moved)
     const lift = t.lift && t.level !== level && this.nav.lifts.some((l) => l.id === t.lift && l.levels.includes(level)) ? t.lift : null;
     const plan = planRoute(this.nav, at, { level: t.level, node: t.node }, lift);
@@ -374,7 +453,8 @@ class Engine extends EventEmitter {
     r.position = { x: at.x, y: at.y, z: this._z(level) ?? r.position.z };
     if (p.orientation !== undefined) r.orientation = p.orientation;
     Object.assign(r, { route: plan.route.map((q) => ({ ...q, z: this._z(q.level) })), routeIndex: 0, routeProgress: 0, blockedBy: [] });
-    Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, claim: null, evade: null, crash: false,
+    r.mapLevel = null;
+    Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, claim: null, evade: null, crash: false, lost: null,
       planned: [{ level, x: at.x, y: at.y }, ...r.route] });
     const note = `Moved by hand to (${at.x.toFixed(2)}, ${at.y.toFixed(2)}). Route planned again from there.`;
     t.steps = plan.steps; t.note = note;
@@ -474,17 +554,26 @@ class Engine extends EventEmitter {
       if (this._yield(r, m, t, g, dt)) continue;                                // waiting for other robots
       const obs = [...this.obstacles.values()].filter((o) => o.level === r.level), blind = r.faults.sensor;
       if (blind && m.avoid) m.avoid = null;                                       // a sensor fault: it sees nothing
-      const block = blind ? null : firstBlock(r, obs);
-      if (!blind && this._avoid(r, m, t, block, dt, g.allow)) continue;
+      const lost = m.lost && !blind;   // map switch fault: driving with the wrong floor's map (it still senses things)
+      if (lost && m.avoid) m.avoid = null;
+      const block = blind ? null : lost ? this._lostBlock(r, obs, r.speed * this._health(r) * dt) : firstBlock(r, obs);
+      if (lost && m.lost.stopped) {   // stopped for something: carries on once it is gone
+        if (block && block.at < 0.1) continue;
+        m.lost.stopped = false; r.state = 'Moving'; r.blockedBy = [];
+        if (t) { t.status = 'Running'; t.note = `The way is clear again. Still using ${m.lost.map}'s map.`; this._pushTask(t); }
+      }
+      if (!blind && !lost && this._avoid(r, m, t, block, dt, g.allow)) continue;
       const near = !blind && obs.some((o) => edgeDist(r, o) <= r.sensorRange + 1e-6);   // something in sensor range: slow down
       const hit = blind ? this._contactAhead(r, obs, r.speed * this._health(r) * dt) : null;   // what it will drive into
-      const went = m.travelled;
+      const went = m.travelled, lv = r.level;
       const done = advance(r, m, dt, Math.min(block ? block.at : Infinity, hit ? hit.at : Infinity, g.allow), near ? SLOW_FACTOR : 1, (p) => this._exitClear(r, p), this._health(r));
       if (hit && m.travelled - went >= hit.at - 1e-6) { this._crash(r, m, t, hit); continue; }
+      if (!done && r.level !== lv && r.faults.map && t) { this._lose(r, m, t, lv); this._live(r); continue; }   // out of a lift: map did not switch
+      if (lost && !done && block && m.travelled - went >= block.at - 1e-6) { this._lostStop(r, m, t, block); continue; }
       if (done) {
         if (m.evade) { this._live(r); continue; }   // reached the node it made way to, not its destination
-        if (t) Object.assign(t, { status: 'Completed', endedAt: this.now(), outcome: `Reached ${t.destination} on ${t.level}.` });
-        r.state = 'Completed'; r.activeTask = null; r.blockedBy = [];
+        if (t) Object.assign(t, { status: 'Completed', endedAt: this.now(), outcome: m.lost ? `Reached the spot of ${t.destination} on ${t.level}, using ${m.lost.map}'s map.` : `Reached ${t.destination} on ${t.level}.` });
+        r.state = 'Completed'; r.activeTask = null; r.blockedBy = []; r.mapLevel = null;
         this.motion.set(id, { idleIn: DONE_SECONDS });
         if (t) this._pushTask(t);
         this._pushRobot(r);
@@ -809,7 +898,7 @@ class Engine extends EventEmitter {
         error: { failureCode: C.BATTERY_EMPTY, failureMessage: 'Battery empty: the robot is offline.' } });
       this._pushTask(t);
     }
-    Object.assign(r, { battery: 0, state: 'Offline', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false });
+    Object.assign(r, { battery: 0, state: 'Offline', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, mapLevel: null });
     this.motion.delete(r.robotID);
     this._pushRobot(r);
   }

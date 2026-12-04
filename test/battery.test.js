@@ -108,3 +108,18 @@ test('sim:reset gives every robot a full battery again', () => {
   e.reset();
   assert.deepEqual([robot(e, id).state, robot(e, id).battery], ['Idle', 100]);
 });
+
+test('an Offline robot on another level can be carried to the charging place on its level, and charges there', () => {
+  const e = new Engine();
+  e.setNav(parseNavGraph({ graphs: {
+    L1: { A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 5, y: 0 }, locationName: 'Charging Point1', branches: ['A'] } },
+    L2: { C: { pose: { x: 20, y: 20 }, branches: [] } } } }));
+  const id = e.createRobot({ startPosition: { level: 'L2', x: 20, y: 20 } }).data.robotID;
+  e.configureRobot({ robotID: id, fields: { battery: 0 } });
+  assert.deepEqual([robot(e, id).state, robot(e, id).level], ['Offline', 'L2']);
+  const moved = e.localize({ robotID: id, level: 'L1', position: { x: 5, y: 0 } }).data;   // carried down to the charger
+  assert.deepEqual([moved.level, moved.position.z, moved.state, moved.battery], ['L1', 0, 'Charging', 100]);
+  const other = e.createRobot({ startPosition: { level: 'L2', x: 20, y: 20 } }).data.robotID;
+  e.configureRobot({ robotID: other, fields: { battery: 0 } });
+  assert.deepEqual([e.localize({ robotID: other, level: 'L1', position: { x: 1, y: 0 } }).data.state, robot(e, other).level], ['Offline', 'L1']);   // carried, but not onto a charger
+});

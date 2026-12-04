@@ -102,7 +102,7 @@ no further than that.
   then the robots in its way. `blockedBy` on the robot lists them too.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
-## Faults (motor / wheel / sensor failure)
+## Faults (motor / wheel / sensor / map switch failure)
 `robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the robot's **Faults** tab (sent when you let go).
 - **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
   motor 50 % and wheel 50 % means a quarter of its speed.
@@ -123,6 +123,15 @@ no further than that.
     links themselves are drivable. With `robot:move` it can hit obstacles, walls and other robots.
   - Robots on jobs are still kept apart by the Traffic Manager, which does not rely on the robot's own sensors.
   - Without the fault (no) it works as normal.
+- **Map switch fault** (yes / no): `robot:fault { robotID, type: 'map', active: true | false }`, or the **Map switch
+  fault** checkbox. With it, when the robot comes out of a lift its map does not switch to the new floor.
+  - It thinks it is at the same spot on the floor it came from. It drives the route that floor's map gives it (to
+    where the destination is) on the real floor. The robot panel shows **Map in use**, and the map draws that route.
+  - Its sensors still work. When a real wall or obstacle is in the way, it stops in front of it (Stuck) and does not
+    reroute. If the obstacle is removed, it carries on. If nothing is in the way, it reaches the destination's spot.
+  - Clear the fault (no) and the map switches: it plans again on the right floor's map and carries on. Dragging it by
+    hand does not: it plans again from where it is put, still with the old floor's map.
+  - Without the fault, the map switches at the lift as normal.
 - The map shows an amber `!` on a slowed robot or one with a sensor fault, and a red `!` on one that cannot move.
   `sim:reset` clears all faults.
 
@@ -139,12 +148,16 @@ no further than that.
 - **At 0 %** the robot is **Offline**. It stops where it is, its job ends as Failed (3007, "the battery ran out"), and
   it takes no commands: `robot:navigate`, `robot:move`, `robot:start`, `robot:stop`, `robot:emergency-stop` and
   `robot:fault` are refused. Other robots treat it as parked and go round it.
-- **To fix it**, drag it onto a charging place (`robot:localize`). It charges to **100 % at once** and comes back online
+- **To fix it**, carry it to a charging place: on its card, press **Carry to <charging place>** (one button per
+  charging place, on any level), or drag it onto one on the map. Over the API this is `robot:localize` with the
+  charging place's `level` and position. It charges to **100 % at once** and comes back online
   as **Charging**, and everything works as before. Any robot that arrives at a charging place is charged to 100 %
   at once too. `sim:reset` gives every robot a full battery.
 
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.
+- To another level: **Carry to level** in the robot's Settings tab (for a robot without a job). It is put on the
+  nearest node there and the map follows it; then drag it where you want.
 - A robot with no job just moves there, and that becomes its start point for `sim:reset`.
 - A robot on a job can be moved while it is Waiting, Stuck or Paused, like pushing it out of the way in real life.
   - It plans its route again from where you drop it, and carries on (a paused robot stays paused until Resume).
