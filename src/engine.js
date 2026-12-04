@@ -6,9 +6,20 @@ const { planRoute, planDetour } = require('./planner');
 const { advance, routeLength, firstBlock, blocks, edgeDist, distToPath, entry, norm, ROBOT_RADIUS, STOP_GAP, SLOW_FACTOR, TURN_RATE } = require('./simulation');
 const { TrafficManager, SAFE_DIST, RESUME_GAP, polyline, nearest, pathGap, corridorMap } = require('./traffic');
 const isNum = (v) => typeof v === 'number' && Number.isFinite(v);
+// A duration: seconds (a number), or text such as "1 day", "2 hours", "1h 30m", "5 mins", "45 s". Returns seconds, or
+// null when it cannot be read (text without a unit, nothing above 0).
+function parseDuration(v) {
+  if (typeof v === 'number') return Number.isFinite(v) && v > 0 ? v : null;
+  if (typeof v !== 'string') return null;
+  const unit = { d: 86400, h: 3600, m: 60, s: 1 }, re = /(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi;
+  let total = 0, used = '';
+  for (const [all, n, u] of v.matchAll(re)) { total += +n * unit[u[0].toLowerCase()]; used += all; }
+  return total > 0 && v.replace(/[\s,]|and/gi, '').length === used.replace(/\s/g, '').length ? total : null;
+}
 const FAULTS = ['motor', 'wheel'];   // physical faults robot:fault can set (severity 0-100 %)
 const clone = (o) => structuredClone(o);
 const CHARGE_RADIUS = 0.5;  // m: a robot this close to a charging place, with nothing to do, is Charging
+const DEFAULT_RUNTIME = 8 * 3600;   // s: how long a full battery lasts, unless the robot is given its own runtime
 const DONE_SECONDS = 2;    // a robot stays Completed this long after reaching its destination, then goes Idle
 const DECIDE_SECONDS = 1;  // after stopping for an obstacle, the robot waits this long before trying a reroute
 const RETRY_SECONDS = 3;   // while waiting at an obstacle, it tries a reroute again this often
@@ -72,7 +83,7 @@ class Engine extends EventEmitter {
   reset(forgetRobots = false) {
     this.tasks.clear(); this.taskSeq = 0; this.motion.clear(); this.broken.clear();
     if (forgetRobots) { this.robots.clear(); this.starts.clear(); this.robotSeq = 0; }
-    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false } });
+    for (const r of this.robots.values()) Object.assign(r, clone(this.starts.get(r.robotID)), { state: 'Idle', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false, faults: { motor: 0, wheel: 0, sensor: false }, battery: 100 });
     for (const r of this.robots.values()) r.state = this._rest(r);
     this.emit('sim:state', 'reset'); this.emit('robots:snapshot', this.snapshot());
     return ok();
@@ -82,6 +93,7 @@ class Engine extends EventEmitter {
     if (p.name !== undefined && (typeof p.name !== 'string' || !p.name.trim())) return fail(C.INVALID, 'name must be non-empty text.');
     if (p.speed !== undefined && !(isNum(p.speed) && p.speed > 0)) return fail(C.INVALID, 'speed must be a number above 0.');
     const bad = this._badSensing(p); if (bad) return bad;
+    const bat = this._badBattery(p); if (bat) return bat;
     const sp = p.startPosition === undefined ? {} : p.startPosition;
     if (!sp || typeof sp !== 'object') return fail(C.INVALID, 'startPosition must be an object.');
     for (const k of ['x', 'y', 'z', 'orientation']) if (sp[k] !== undefined && !isNum(sp[k])) return fail(C.INVALID, `startPosition.${k} must be a number.`);
@@ -101,6 +113,9 @@ class Engine extends EventEmitter {
       // physical faults (robot:fault): motor / wheel %: slower, and at 100 it cannot move; sensor: it cannot sense
       // obstacles or walls, so it drives into them (Collision)
       faults: { motor: 0, wheel: 0, sensor: false },
+      // battery: % left; runtime: how long (s) a full battery lasts. It drains while the robot is not charging; at 0 it
+      // is Offline until it is put on a charging place (where it is charged to 100 % at once)
+      battery: p.battery ?? 100, runtime: p.runtime === undefined ? DEFAULT_RUNTIME : parseDuration(p.runtime),
     };
     this.robots.set(id, r);
     r.state = this._rest(r);
@@ -115,7 +130,9 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     const f = p.fields;
     if (!f || typeof f !== 'object') return fail(C.INVALID, 'fields is required.');
-    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
+    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour', 'runtime', 'battery'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
+    const bat = this._badBattery(f); if (bat) return bat;
+    if (f.battery !== undefined && r.state === 'Offline') return this._offlineFail(r);
     const bad = this._badSensing(f); if (bad) return bad;
     if (f.name !== undefined && (typeof f.name !== 'string' || !f.name.trim())) return fail(C.INVALID, 'name must be non-empty text.');
     if (f.speed !== undefined && !(isNum(f.speed) && f.speed > 0)) return fail(C.INVALID, 'speed must be a number above 0.');
@@ -123,6 +140,8 @@ class Engine extends EventEmitter {
     if (f.speed !== undefined) r.speed = f.speed;
     if (f.sensorRange !== undefined) r.sensorRange = f.sensorRange;
     if (f.maxDetour !== undefined) r.maxDetour = f.maxDetour;
+    if (f.runtime !== undefined) r.runtime = parseDuration(f.runtime);
+    if (f.battery !== undefined) { r.battery = f.battery; if (r.battery <= 0) { this._offline(r); return ok(clone(r)); } }
     this._pushRobot(r);
     return ok(clone(r));
   }
@@ -146,6 +165,7 @@ class Engine extends EventEmitter {
   // Otherwise clears an Error state (or a finished Completed one) so the robot can take a task again.
   startRobot(p) {
     const [r, e] = this._find(p); if (e) return e;
+    if (r.state === 'Offline') return this._offlineFail(r);
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
     const m = this.motion.get(r.robotID);
     if (r.state === 'Collision') {   // carry on after a collision (with its task, if it had one)
@@ -175,6 +195,7 @@ class Engine extends EventEmitter {
   // means it is working out a way past an obstacle (or riding a lift). task:cancel cancels the task instead.
   stopRobot(p) {
     const [r, e] = this._find(p); if (e) return e;
+    if (r.state === 'Offline') return this._offlineFail(r);
     const m = this.motion.get(r.robotID);
     if (!m || !(r.activeTask || r.activeMove)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has no task or move to stop.`);
     if (r.stopped) return ok(clone(r));
@@ -207,6 +228,7 @@ class Engine extends EventEmitter {
   }
   emergencyStop(p) {
     const [r, e] = this._find(p); if (e) return e;
+    if (r.state === 'Offline') return this._offlineFail(r);
     const t = r.activeTask && this.tasks.get(r.activeTask);
     if (t) {
       Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Not reached. Emergency stop.', error: { failureCode: C.EMERGENCY_STOP, failureMessage: 'Emergency stop' } });
@@ -227,6 +249,7 @@ class Engine extends EventEmitter {
   // (Collision, see _crash). active false: its sensors work again.
   setFault(p) {
     const [r, e] = this._find(p); if (e) return e;
+    if (r.state === 'Offline') return this._offlineFail(r);
     if (p.type === 'sensor') return this._sensorFault(r, p);
     if (!FAULTS.includes(p.type)) return fail(C.INVALID, `type must be ${FAULTS.join(', ')} or sensor.`);
     if (!(isNum(p.severity) && p.severity >= 0 && p.severity <= 100)) return fail(C.INVALID, 'severity must be a number from 0 (no fault) to 100 (cannot move).');
@@ -331,6 +354,7 @@ class Engine extends EventEmitter {
     r.position = { x: pos.x, y: pos.y, z: this._z(r.level) ?? r.position.z };
     if (p.orientation !== undefined) r.orientation = p.orientation;
     if (['Idle', 'Charging'].includes(r.state)) r.state = this._rest(r);
+    else if (r.state === 'Offline' && this._rest(r) === 'Charging') this._recharge(r);
     this.starts.set(r.robotID, { level: r.level, position: clone(r.position), orientation: r.orientation });
     this._pushRobot(r);
     return ok(clone(r));
@@ -396,6 +420,7 @@ class Engine extends EventEmitter {
     if (t.status !== 'Queued') return fail(C.INVALID, `${t.taskID} is ${t.status}: only a Queued task can be started.`);
     if (t.robotID && t.robotID !== r.robotID) return fail(C.INVALID, `${t.taskID} is reserved for ${t.robotID}.`);
     if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} already has ${r.activeTask}. One task at a time.`);
+    if (r.state === 'Offline') return this._offlineFail(r);
     if (this.broken.has(r.robotID)) return this._cannotMove(r);
     if (!['Idle', 'Charging', 'Completed'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}. It must be Idle (or Charging) to start a task.`);
     if (!this.nav) return fail(C.NO_NAV_GRAPH, 'Import a nav graph first.');
@@ -428,6 +453,7 @@ class Engine extends EventEmitter {
   // One simulation step (called by the Simulation clock): move every robot on a task, finish tasks that arrive.
   // The Traffic Manager first decides how far each robot on a task may drive (its reservation), then every robot moves.
   tick(dt) {
+    this._batteries(dt);
     const grants = this._trafficPlan();
     for (const [id, m] of this.motion) {
       if (m.stopped || m.crash || this.broken.has(id)) continue;   // paused by robot:stop, crashed, or a fault stops it
@@ -687,6 +713,7 @@ class Engine extends EventEmitter {
     const cmd = p.command;
     if (!['forward', 'backward', 'rotate', 'stop'].includes(cmd)) return fail(C.INVALID, 'command must be forward, backward, rotate or stop.');
     if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is on ${r.activeTask}. Use robot:emergency-stop to stop it.`);
+    if (r.state === 'Offline') return this._offlineFail(r);
     if (cmd === 'stop') {
       if (r.activeMove) this._endMove(r);
       return ok(clone(r));
@@ -759,7 +786,44 @@ class Engine extends EventEmitter {
   }
   _live(r) {
     this.emit('robot:update', { robotID: r.robotID, state: r.state, level: r.level, position: clone(r.position), orientation: r.orientation,
-      activeTask: r.activeTask, routeIndex: r.routeIndex, routeProgress: r.routeProgress, activeMove: r.activeMove && clone(r.activeMove) });
+      activeTask: r.activeTask, routeIndex: r.routeIndex, routeProgress: r.routeProgress, activeMove: r.activeMove && clone(r.activeMove), battery: r.battery });
+  }
+  // Battery, every tick: full while it charges (Charging); otherwise it drains by dt / runtime of a full battery,
+  // and at 0 the robot is Offline. A small change is sent about every 0.1 %.
+  _batteries(dt) {
+    for (const r of [...this.robots.values()]) {
+      if (r.state === 'Offline') continue;
+      const before = r.battery;
+      if (r.state === 'Charging') r.battery = 100;
+      else r.battery = Math.max(0, r.battery - (dt / r.runtime) * 100);
+      if (r.battery <= 0) { this._offline(r); continue; }
+      if (Math.round(before * 10) !== Math.round(r.battery * 10)) this._live(r);
+    }
+  }
+  // The battery ran out: the robot stops where it is, its job (or move) ends, and it is Offline: it takes no commands
+  // until it is put on a charging place (robot:localize), where it is charged to 100 % at once (_recharge).
+  _offline(r) {
+    const t = r.activeTask && this.tasks.get(r.activeTask);
+    if (t) {
+      Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Not reached. The battery ran out.', note: null,
+        error: { failureCode: C.BATTERY_EMPTY, failureMessage: 'Battery empty: the robot is offline.' } });
+      this._pushTask(t);
+    }
+    Object.assign(r, { battery: 0, state: 'Offline', activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], activeMove: null, stopped: false });
+    this.motion.delete(r.robotID);
+    this._pushRobot(r);
+  }
+  // On a charging place: 100 % at once, back online as Charging (or Error, if a fault still stops it).
+  _recharge(r) {
+    r.battery = 100;
+    const was = this.broken.get(r.robotID);
+    if (was) { Object.assign(was, { state: 'Charging', status: null }); r.state = 'Error'; } else r.state = 'Charging';
+  }
+  _offlineFail(r) { return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is Offline: its battery is empty. Move it onto a charging place to charge it (robot:localize).`); }
+  _badBattery(f) {
+    if (f.runtime !== undefined && parseDuration(f.runtime) == null) return fail(C.INVALID, 'runtime must be how long a full battery lasts: seconds, or text such as "8 h", "1 day", "1h 30m", "5 mins".');
+    if (f.battery !== undefined && !(isNum(f.battery) && f.battery >= 0 && f.battery <= 100)) return fail(C.INVALID, 'battery must be a number from 0 to 100 (%).');
+    return null;
   }
   // Obstacle handling (draft 10.3). When an obstacle in the robot's way comes within its sensor range, the robot stops
   // (Waiting) and after DECIDE_SECONDS tries a reroute: first a detour round the obstacle on free floor, then another
@@ -982,4 +1046,4 @@ class Engine extends EventEmitter {
     return t ? ok(clone(t)) : fail(C.TASK_NOT_FOUND, `No task ${p.taskID}.`);
   }
 }
-module.exports = { Engine };
+module.exports = { Engine, parseDuration };

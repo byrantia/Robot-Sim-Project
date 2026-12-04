@@ -45,6 +45,7 @@ A bar over the map always says what a click on the map will do.
 | 2005 | Obstacle not found |
 | 3005 | Emergency stop |
 | 3006 | Task cancelled |
+| 3007 | Battery empty (the robot is Offline) |
 
 These codes are placeholders (`src/protocol.js`).
 
@@ -59,7 +60,7 @@ These codes are placeholders (`src/protocol.js`).
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past
 after a while; it keeps trying), Paused (`robot:stop`), Collision (a sensor fault: it drove into something),
-Charging, Completed, Error.
+Charging, Offline (battery empty), Completed, Error.
 
 **Charging:** a robot with no job or move, standing at a charging place, is Charging instead of Idle. A charging place
 is a node whose name or id has "charg" in it (for example "Charging", "Charging Point1"), and the robot must be within
@@ -124,6 +125,23 @@ no further than that.
   - Without the fault (no) it works as normal.
 - The map shows an amber `!` on a slowed robot or one with a sensor fault, and a red `!` on one that cannot move.
   `sim:reset` clears all faults.
+
+## Battery
+- Every robot has a battery, **100 %** when it is created. **Runs for** is how long a full battery lasts (8 h unless
+  you change it). On the page it has four boxes, days, hours, minutes and seconds: scroll the mouse wheel over a box
+  (or use the arrow keys, or type a number) to change it, and the line below says how long the battery lasts. It is in
+  the bar over the map when you add a robot, and in the robot's **Settings** tab (sent when you stop scrolling). Over
+  the API it is `runtime` in `robot:create` / `robot:configure`: seconds, or text such as `1 day`, `1h 30m` or
+  `5 mins`.
+- The battery drains steadily over that time while the simulation runs, whatever the robot is doing, except while it
+  is Charging. The robot list, the robot's card (with the time left) and a small bar under each robot on the map show
+  it. For testing, the **Battery** slider in Settings (`battery` in `robot:configure`) sets it directly.
+- **At 0 %** the robot is **Offline**. It stops where it is, its job ends as Failed (3007, "the battery ran out"), and
+  it takes no commands: `robot:navigate`, `robot:move`, `robot:start`, `robot:stop`, `robot:emergency-stop` and
+  `robot:fault` are refused. Other robots treat it as parked and go round it.
+- **To fix it**, drag it onto a charging place (`robot:localize`). It charges to **100 % at once** and comes back online
+  as **Charging**, and everything works as before. Any robot that arrives at a charging place is charged to 100 %
+  at once too. `sim:reset` gives every robot a full battery.
 
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.

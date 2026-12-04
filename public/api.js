@@ -96,7 +96,7 @@
   const _add = addRobot;
   addRobot = function (x, y) {
     const r = _add(x, y);
-    call('robot:create', { name: r.name, speed: r.speed, sensorRange: r.sensorRange, maxDetour: r.maxDetour,
+    call('robot:create', { name: r.name, speed: r.speed, sensorRange: r.sensorRange, maxDetour: r.maxDetour, runtime: r.runtime,
       startPosition: { level: r.level, x: r.position.x, y: r.position.y, z: r.position.z, orientation: r.orientation } }).then((res) => {
       if (res.success) {
         r.robotID = res.data.robotID; r.state = res.data.state; r.position = res.data.position;   // the server sets z from the level

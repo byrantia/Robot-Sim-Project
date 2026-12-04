@@ -12,6 +12,7 @@ const CODES = {
   OBSTACLE_NOT_FOUND: 2005,
   EMERGENCY_STOP: 3005,
   TASK_CANCELLED: 3006,
+  BATTERY_EMPTY: 3007,     // the robot's battery ran out (it is Offline)
 };
 const ok = (data) => (data === undefined ? { success: true } : { success: true, data });
 const fail = (failureCode, failureMessage) => ({ success: false, failureCode, failureMessage });
