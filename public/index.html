@@ -1341,6 +1341,8 @@ function commitEdits(){
   for(const L of S.levels){for(const n of L.list){n.ox=n.x;n.oy=n.y;n.added=false} L.orig=L.edges.map(e=>[...e]); L.origList=[...L.list]}
   S.levels.orig=[...S.levels];
 }
+// The map was saved: here (no server) there is nothing else to do; api.js sends it to the server, without a reset.
+function mapSaved(text){}
 async function save(){
   if(!S.json||S.saving) return;
   S.saving=true; saveState();
@@ -1363,6 +1365,7 @@ async function save(){
     }
     commitEdits();
     S.error=''; S.saved=(src.kind==='server'||S.outHandle?'saved to ':'downloaded ')+(S.outHandle?S.outHandle.name:out)+' at '+new Date().toLocaleTimeString();
+    mapSaved(text);   // the robots use the saved map from now on (api.js sends it to the server)
   }catch(err){
     if(err.name!=='AbortError') S.error='Save failed: '+err.message;
   }

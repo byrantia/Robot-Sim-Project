@@ -52,6 +52,54 @@ class Engine extends EventEmitter {
     this.nav = nav; this.obstacles.clear(); this.obstacleSeq = 0;
     this.reset(true); this._pushObstacles(); this.emit('map:loaded', nav.summary());
   }
+  // An edited version of the same map (saved in the dashboard): unlike setNav nothing is reset. Robots stay where they
+  // are with their jobs, settings and faults, and obstacles stay. Every robot on a job plans its route again on the
+  // new map from where it is and carries on; if its destination is gone or there is no route to it any more, the job
+  // fails (the robot stays where it is). Queued jobs whose destination is gone fail too. Levels may be reordered (z
+  // follows); a level that a robot is on must still be there, or the new map is refused and the old one kept.
+  // (A robot riding a lift, carrying out a robot:move, or lost with a map switch fault keeps its route.)
+  updateNav(nav) {
+    if (!this.nav) { this.setNav(nav); return ok(nav.summary()); }
+    const gone = [...this.robots.values()].filter((r) => r.level && !nav.levels[r.level]);
+    if (gone.length) return fail(C.INVALID, `${gone.map((r) => r.robotID).join(', ')} ${gone.length > 1 ? 'are' : 'is'} on a level that is not on the new map: ${[...new Set(gone.map((r) => r.level))].join(', ')}.`);
+    this.nav = nav;
+    for (const [id, o] of [...this.obstacles]) { if (!nav.levels[o.level]) this.obstacles.delete(id); else o.z = this._z(o.level); }
+    for (const s of this.starts.values()) if (nav.levels[s.level]) s.position.z = this._z(s.level);
+    const has = (level, node) => !!(nav.graph[level] && nav.graph[level].nodes.has(node));
+    const failJob = (t, why) => {
+      Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: `Not reached. The map was updated and ${why}.`, note: null,
+        error: { failureCode: C.NO_ROUTE, failureMessage: `Map updated: ${why}.` } });
+      this._pushTask(t);
+    };
+    for (const r of this.robots.values()) {
+      r.position.z = this._z(r.level) ?? r.position.z;
+      const m = this.motion.get(r.robotID), t = r.activeTask && this.tasks.get(r.activeTask);
+      if (m) m.claim = null;
+      if (!t || !m || m.idleIn !== undefined || m.move || m.lift != null || m.lost) { for (const q of r.route) q.z = this._z(q.level) ?? q.z; continue; }
+      t.z = this._z(t.level);
+      const plan = has(t.level, t.node) ? planRoute(nav, { level: r.level, x: r.position.x, y: r.position.y }, { level: t.level, node: t.node }, t.lift)
+        : { error: 'its destination is no longer on the map' };
+      if (plan.error) {
+        failJob(t, plan.error === 'its destination is no longer on the map' ? plan.error : 'there is no route to its destination any more');
+        Object.assign(r, { activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], stopped: false, mapLevel: null });
+        this.motion.delete(r.robotID);
+        this._setState(r, r.state === 'Offline' ? 'Offline' : this._rest(r), null);
+        continue;
+      }
+      t.steps = plan.steps; t.note = 'The map was updated: route planned again on the new map.';
+      Object.assign(r, { route: plan.route.map((q) => ({ ...q, z: this._z(q.level) })), routeIndex: 0, blockedBy: [] });
+      Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, evade: null,
+        planned: [{ level: r.level, x: r.position.x, y: r.position.y }, ...r.route] });
+      if (['Waiting', 'Stuck'].includes(r.state) && !r.stopped && !m.crash && !this.broken.has(r.robotID)) { r.state = 'Moving'; t.status = 'Running'; }
+      this._pushTask(t);
+    }
+    for (const t of this.tasks.values()) {
+      if (t.status === 'Queued' && !has(t.level, t.node)) failJob(t, 'its destination is no longer on the map');
+      else t.z = this._z(t.level);
+    }
+    this._pushObstacles(); this.emit('robots:snapshot', this.snapshot()); this.emit('map:loaded', nav.summary());
+    return ok(nav.summary());
+  }
   getMap() { return this.nav ? ok(this.nav.summary()) : fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.'); }
   // The dashboard reordered its levels: z (the level number) follows the new order for robots, start points and tasks.
   setLevelOrder(p) {

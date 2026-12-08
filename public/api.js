@@ -177,6 +177,15 @@
       .then((res) => note(res.success ? 'nav graph loaded on the server' : `server rejected the nav graph (${res.failureCode}): ${res.failureMessage}`))
       .catch(() => note('cannot reach the server'));
   };
+  // After Save: the server takes the edited map without a reset, so robots on jobs re-plan on it at once.
+  mapSaved = function (text) {
+    const base = S.saved;
+    S.saved = base + ' · updating the robots…'; saveState();
+    fetch('/api/map/import?keep=1', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text })
+      .then((r) => r.json())
+      .then((res) => { S.saved = base + (res.success ? ' · robots now use the new map' : ' · the server kept the old map'); if (!res.success) S.msg = `The robots still use the old map: ${res.failureMessage}`; refresh(); })
+      .catch(() => { S.saved = base + ' · could not reach the server: robots still use the old map'; saveState(); });
+  };
   const _load = loadText;
   loadText = function (text, src) { _load(text, src); if (!S.error) sendMap(text); };
   if (S.levels.length && S.json) sendMap(JSON.stringify(S.json));   // the page may have auto-loaded before this script ran

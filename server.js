@@ -19,8 +19,14 @@ const app = express(), server = http.createServer(app), io = new Server(server);
 
 // ---- HTTP: dashboard files + the single API endpoint from the draft (nav graph upload)
 app.use(express.static(PUBLIC));
+// ?keep=1: an edited version of the same map (the dashboard's Save): robots, jobs and obstacles stay, and robots on
+// jobs plan their routes again on it. Without it the new map replaces everything (robots and jobs are cleared).
 app.post('/api/map/import', express.json({ limit: '50mb' }), (req, res) => {
-  try { const nav = parseNavGraph(req.body); engine.setNav(nav); res.json(ok(nav.summary())); }
+  try {
+    const nav = parseNavGraph(req.body);
+    if (req.query.keep) { const reply = engine.updateNav(nav); if (!reply.success) log.http(`map    update refused: ${reply.failureMessage}`); return res.status(reply.success ? 200 : 400).json(reply); }
+    engine.setNav(nav); res.json(ok(nav.summary()));
+  }
   catch (e) { log.http(`map    import rejected: ${e.message}`); res.status(400).json(fail(CODES.INVALID, e.message)); }
 });
 

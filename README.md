@@ -28,6 +28,8 @@ A bar over the map always says what a click on the map will do.
    crossing or corridor: one waits (Waiting) and carries on by itself.
 7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
    drag levels into a new order. **Esc** goes back to Select & move.
+   **Save** also gives the server the edited map: robots carry on (nothing is reset), and every robot on a job plans
+   its route again on the new map from where it is. The top bar then says "robots now use the new map".
 8. The buttons at the top left and right hide or show the left panel and the Jobs panel.
 
 ## Replies (draft 7.5)
@@ -53,6 +55,10 @@ These codes are placeholders (`src/protocol.js`).
   With `robotID` the job is reserved for that robot.
 - `robot:navigate { robotID, taskID }` gives a Queued job to the robot: it plans the route (BFS on the nav graph, by
   lift if needed) and starts driving. One active job per robot. No route: 2003, and the job stays Queued.
+- `POST /api/map/import` loads a new map and clears robots and jobs. With `?keep=1` it loads an **edited version of the
+  same map** instead (what the dashboard's Save sends): robots, jobs and obstacles stay, robots on jobs plan their
+  routes again on it, and a job fails (2003) if its destination is gone or there is no route to it any more. A map
+  without a level that a robot is on is refused (1001), and the old map is kept.
 - Each job has `createdAt` (task:assign), `startedAt` (robot:navigate) and `endedAt`: when it was Completed or Failed
   (cancelled, emergency stop). The Tasks list shows the end time; hover over a job for the full date and how long it took.
 
