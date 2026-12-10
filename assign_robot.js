@@ -12,7 +12,7 @@ const ROBOT_ID = "robot_1";
 
 // Task ID returned by queue-robot1.js
 // Change this to whichever task you want to run
-const TASK_ID = "task_1";
+const TASK_ID = "task_4";
 
 // ==========================================
 // 2. CONNECT TO SIMULATOR

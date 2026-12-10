@@ -241,8 +241,14 @@ class Engine extends EventEmitter {
     const t = typeof p.taskID === 'string' && this.tasks.get(p.taskID);
     if (!t) return fail(C.TASK_NOT_FOUND, `No task ${p.taskID}.`);
     if (!['Queued', 'Running', 'Waiting'].includes(t.status)) return fail(C.INVALID, `${t.taskID} is ${t.status}: only an active task can be cancelled.`);
-    Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Cancelled before reaching the destination.',
-      error: { failureCode: C.TASK_CANCELLED, failureMessage: 'Cancelled (task:cancel).' }, note: null });
+    // reason (optional): why it is cancelled, kept on the job in place of the plain "Cancelled" (with failureCode, if
+    // given: the failure that made it pointless, such as 2003 no route when robot:navigate could not start it)
+    if (p.reason !== undefined && (typeof p.reason !== 'string' || !p.reason.trim())) return fail(C.INVALID, 'reason must be non-empty text.');
+    if (p.failureCode !== undefined && !Number.isInteger(p.failureCode)) return fail(C.INVALID, 'failureCode must be a whole number.');
+    const reason = p.reason && p.reason.trim().slice(0, 500), started = t.status !== 'Queued';
+    Object.assign(t, { status: 'Failed', endedAt: this.now(),
+      outcome: reason ? `${started ? 'Cancelled' : 'Not started'}: ${reason}` : 'Cancelled before reaching the destination.',
+      error: { failureCode: reason && p.failureCode !== undefined ? p.failureCode : C.TASK_CANCELLED, failureMessage: reason || 'Cancelled (task:cancel).' }, note: null });
     this._pushTask(t);
     const r = this.robots.get(t.robotID);
     if (r && r.activeTask === t.taskID) {

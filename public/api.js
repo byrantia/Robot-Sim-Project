@@ -80,7 +80,8 @@
     const job = await call('task:assign', { robotID: r.robotID, destination: node.poi || node.id, level: levelName, lift: lift || undefined });
     if (!job.success) return fail(r, job);
     const res = await call('robot:navigate', { robotID: r.robotID, taskID: job.data.taskID });
-    if (!res.success) { call('task:cancel', { taskID: job.data.taskID }); return fail(r, res); }
+    // could not start it (no route, busy ...): cancel the job, keeping the real reason on it
+    if (!res.success) { call('task:cancel', { taskID: job.data.taskID, reason: res.failureMessage, failureCode: res.failureCode || undefined }); return fail(r, res); }
     let t = S.tasks.find((x) => x.taskID === res.data.taskID);
     if (!t) { t = taskFrom(res.data); S.tasks.push(t); }
     side(); draw();

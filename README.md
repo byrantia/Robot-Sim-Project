@@ -55,6 +55,9 @@ These codes are placeholders (`src/protocol.js`).
   With `robotID` the job is reserved for that robot.
 - `robot:navigate { robotID, taskID }` gives a Queued job to the robot: it plans the route (BFS on the nav graph, by
   lift if needed) and starts driving. One active job per robot. No route: 2003, and the job stays Queued.
+- `task:cancel { taskID, reason?, failureCode? }` ends a job (Failed). Without a reason it says "Cancelled (task:cancel)"
+  (3006). With a reason the job keeps it: the dashboard cancels a job that `robot:navigate` could not start and passes
+  the real failure (for example `2003` "No route for robot_1 to …"), so the job shows "Not started: No route …".
 - `POST /api/map/import` loads a new map and clears robots and jobs. With `?keep=1` it loads an **edited version of the
   same map** instead (what the dashboard's Save sends): robots, jobs and obstacles stay, robots on jobs plan their
   routes again on it, and a job fails (2003) if its destination is gone or there is no route to it any more. A map

@@ -144,3 +144,18 @@ test('a job records when it ended: completed, cancelled or emergency-stopped (no
   clock = 15; e.emergencyStop({ robotID: id });
   assert.equal(e.getTask({ taskID: stopped.taskID }).data.endedAt, 'T15');
 });
+
+test('a job cancelled because it could not start keeps the real reason (not just "Cancelled")', () => {
+  const { e, id } = setup();
+  const job = e.assignTask({ destination: 'Island' }).data;      // D is not linked to anything: no route
+  const nav = e.navigateRobot({ robotID: id, taskID: job.taskID });
+  assert.equal(nav.failureCode, 2003);
+  const t = e.cancelTask({ taskID: job.taskID, reason: nav.failureMessage, failureCode: nav.failureCode }).data;
+  assert.deepEqual([t.status, t.error.failureCode, t.error.failureMessage], ['Failed', 2003, nav.failureMessage]);
+  assert.match(t.outcome, /^Not started: No route for robot_1 to Island/);
+  const plain = e.assignTask({ destination: 'Lab' }).data;          // a plain cancel is still "Cancelled"
+  assert.deepEqual(Object.values(e.cancelTask({ taskID: plain.taskID }).data.error), [3006, 'Cancelled (task:cancel).']);
+  const bad = e.assignTask({ destination: 'Lab' }).data;
+  assert.equal(e.cancelTask({ taskID: bad.taskID, reason: '' }).failureCode, 1001);
+  assert.equal(e.cancelTask({ taskID: bad.taskID, reason: 'x', failureCode: 'no' }).failureCode, 1001);
+});

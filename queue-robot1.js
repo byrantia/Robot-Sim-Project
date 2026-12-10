@@ -14,7 +14,7 @@ const ROBOT_ID = "robot_1";
 // EDIT YOUR DESTINATIONS HERE
 // Use actual POI names or node IDs from your NavGraph
 const JOBS = [
-    { destination: "FDO A", level: "0#0#L1" },
+    { destination: "Pu", level: "0#0#L1" },
 ];
 
 // ==========================================
