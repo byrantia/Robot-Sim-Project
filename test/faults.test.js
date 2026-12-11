@@ -23,7 +23,7 @@ const near = (a, b, tol = 1e-6) => assert.ok(Math.abs(a - b) < tol, `${a} is not
 
 test('a robot starts with no faults', () => {
   const { e, id } = setup();
-  assert.deepEqual(robot(e, id).faults, { motor: 0, wheel: 0, sensor: false });
+  assert.deepEqual(robot(e, id).faults, { motor: 0, wheel: 0, sensor: false, map: false });
 });
 
 test('a wheel fault slows it down: 50% drives at half speed', () => {
@@ -146,7 +146,7 @@ test('sim:reset clears every fault', () => {
   const { e, id } = setup();
   fault(e, id, 'motor', 100);
   e.reset();
-  assert.deepEqual([robot(e, id).state, robot(e, id).faults], ['Idle', { motor: 0, wheel: 0, sensor: false }]);
+  assert.deepEqual([robot(e, id).state, robot(e, id).faults], ['Idle', { motor: 0, wheel: 0, sensor: false, map: false }]);
   send(e, id, 'East');
   run(e, 10.1);
   assert.equal(task(e).status, 'Completed');                   // full speed again
@@ -272,4 +272,100 @@ test('bad sensor fault requests are refused; sim:reset clears the sensor fault',
   sensor(e, id, true);
   e.reset();
   assert.equal(robot(e, id).faults.sensor, false);
+});
+
+// Map switch fault. Two floors joined by lift X (K1 on L1, K2 on L2), laid out differently:
+// L1: A(0,0) - K1(5,0), A - E(0,5).   L2: K2(5,0) - P(5,5) - D(0,5) "Ward".
+// From the lift, L1's map says go west along y = 0 then north; on the real L2 the way is north then west.
+const FLOORS = () => parseNavGraph({ graphs: {
+  L1: { A: { pose: { x: 0, y: 0 }, branches: ['K1', 'E'] }, K1: { pose: { x: 5, y: 0 }, branches: ['A'] }, E: { pose: { x: 0, y: 5 }, branches: ['A'] } },
+  L2: { K2: { pose: { x: 5, y: 0 }, branches: ['P'] }, P: { pose: { x: 5, y: 5 }, branches: ['K2', 'D'] }, D: { pose: { x: 0, y: 5 }, locationName: 'Ward', branches: ['P'] } } },
+  liftConfig: { lifts: [{ id: 'X', details: [{ mapName: 'L1', liftPoint: 'K1' }, { mapName: 'L2', liftPoint: 'K2' }] }] } });
+const WALL_L2 = { free: (x, y, rad) => !(y - rad < 2 && x + rad > 2 && x - rad < 3) };   // a wall across y = 0 on L2, x 2..3
+const floors = (wall = true) => {
+  const e = new Engine(), nav = FLOORS(); if (wall) nav.occupancy.L2 = WALL_L2; e.setNav(nav);
+  const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 } }).data.robotID;
+  return { e, id, ev: events(e) };
+};
+const mapFault = (e, robotID, active) => e.setFault({ robotID, type: 'map', active });
+
+test('map switch fault: out of the lift it follows the old floor\'s map route on the real floor, and stops for a real wall', () => {
+  const { e, id, ev } = floors();
+  assert.equal(mapFault(e, id, true).data.faults.map, true);
+  send(e, id, 'Ward');
+  run(e, 20);
+  const r = robot(e, id);
+  assert.deepEqual([r.level, r.mapLevel, r.state, task(e).status], ['L2', 'L1', 'Stuck', 'Waiting']);
+  near(r.position.y, 0); near(r.position.x, 3 + 0.3 + 0.2, 0.06);   // 0.2 m short of touching the wall
+  assert.ok(r.route.every((p) => p.level === 'L2' && p.lost), 'it drives L1\'s route on L2');
+  assert.match(task(e).note, /Map did not switch: it is on L2 but still using L1's map, and a wall is in the way, so it stopped/);
+  assert.deepEqual([ev.at(-1).type, ev.at(-1).response], ['wall', 'stop']);
+  run(e, 10);
+  near(robot(e, id).position.x, 3.5, 0.06);                      // stays there: no reroute
+  mapFault(e, id, false);                                        // the map switches: it plans again on L2
+  assert.deepEqual([robot(e, id).state, robot(e, id).mapLevel], ['Moving', null]);
+  assert.match(task(e).note, /Map switched to L2: route planned again from here/);
+  run(e, 20);
+  assert.deepEqual([task(e).status, task(e).outcome], ['Completed', 'Reached Ward on L2.']);
+});
+
+test('map switch fault off: the map switches at the lift and it works as normal', () => {
+  const { e, id } = floors();
+  send(e, id, 'Ward');
+  let stuck = false;
+  for (let i = 0; i < 250; i++) { e.tick(0.1); stuck ||= robot(e, id).state === 'Stuck'; }
+  assert.equal(stuck, false);
+  assert.deepEqual([task(e).status, task(e).outcome], ['Completed', 'Reached Ward on L2.']);
+});
+
+test('with nothing in the way, it reaches the destination\'s spot using the old map', () => {
+  const { e, id } = floors(false);                               // no floor plan on L2: open floor
+  mapFault(e, id, true);
+  send(e, id, 'Ward');
+  run(e, 25);
+  assert.equal(task(e).status, 'Completed');
+  assert.match(task(e).outcome, /Reached the spot of Ward on L2, using L1's map/);
+  near(robot(e, id).position.x, 0); near(robot(e, id).position.y, 5);
+  assert.equal(robot(e, id).mapLevel, null);
+});
+
+test('it stops for a real obstacle too (no crash, no reroute), and carries on once it is removed', () => {
+  const { e, id, ev } = floors(false);
+  mapFault(e, id, true);
+  e.addObstacle({ level: 'L2', x: 2.5, y: 0, radius: 0.3 });
+  send(e, id, 'Ward');
+  run(e, 20);
+  const r = robot(e, id);
+  assert.deepEqual([r.state, r.blockedBy], ['Stuck', ['obstacle_1']]);
+  near(r.position.x, 2.5 + 0.3 + 0.3 + 0.2);
+  assert.deepEqual([ev.at(-1).type, ev.at(-1).response], ['obstacle', 'stop']);
+  e.removeObstacle({ obstacleID: 'obstacle_1' });
+  run(e, 15);
+  assert.match(task(e).outcome, /using L1's map/);
+});
+
+test('moving a lost robot by hand does not fix its map: it follows the old map again; clearing the fault does', () => {
+  const { e, id, ev } = floors();
+  mapFault(e, id, true);
+  send(e, id, 'Ward');
+  run(e, 20);
+  assert.deepEqual([robot(e, id).state, robot(e, id).mapLevel], ['Stuck', 'L1']);
+  const moved = e.localize({ robotID: id, position: { x: 5, y: 4 } });          // carried somewhere else on L2
+  assert.deepEqual([moved.success, moved.data.state, moved.data.mapLevel], [true, 'Moving', 'L1']);
+  assert.ok(moved.data.route.every((p) => p.lost), 'still L1\'s route');
+  assert.match(task(e).note, /its map has still not switched: it is on L2 and still follows L1's map/);
+  run(e, 20);                                                                    // L1's way: back to y = 0, then west into the wall
+  assert.deepEqual([robot(e, id).state, robot(e, id).mapLevel, task(e).status], ['Stuck', 'L1', 'Waiting']);
+  near(robot(e, id).position.x, 3.5, 0.06);
+  assert.equal(ev.at(-1).type, 'wall');
+  mapFault(e, id, false);                                                        // only this switches its map
+  run(e, 20);
+  assert.deepEqual([task(e).status, task(e).outcome], ['Completed', 'Reached Ward on L2.']);
+
+});
+
+test('bad map switch fault requests are refused', () => {
+  const { e, id } = floors();
+  assert.equal(e.setFault({ robotID: id, type: 'map' }).failureCode, 1001);
+  assert.equal(e.setFault({ robotID: id, type: 'map', active: 1 }).failureCode, 1001);
 });

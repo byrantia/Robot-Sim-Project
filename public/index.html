@@ -84,6 +84,11 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .msg span{flex:1}
 .msg button{padding:2px 6px}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
+.dpick{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap}
+.dpart{width:34px;box-sizing:border-box;text-align:center;padding:3px 2px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-variant-numeric:tabular-nums;cursor:ns-resize}
+.dunit{font-size:12px;color:var(--mute);margin-right:3px}
+.banner .dpart{width:34px}
+.batt{display:inline-flex;align-items:center;gap:3px;font-size:12px;font-weight:600;color:var(--c);font-variant-numeric:tabular-nums;white-space:nowrap}
 .pill{display:inline-flex;align-items:center;gap:4px;padding:1px 8px;border-radius:999px;font-size:12px;font-weight:600;white-space:nowrap;color:var(--c);background:color-mix(in srgb,var(--c) 14%,transparent);border:1px solid color-mix(in srgb,var(--c) 35%,transparent)}
 .emptybox{text-align:center;color:var(--mute);padding:22px 8px}
 .emptybox svg{opacity:.5}
@@ -295,7 +300,7 @@ function planRoute(levels,from,to,lift){
 
 const $=s=>document.querySelector(s);
 const cv=$('#cv'), ctx=cv.getContext('2d'), tip=$('#tip');
-const S={levels:[],cur:0,views:{},wp:true,labels:true,sensors:true,sel:null,hover:null,filter:'',error:'',start:null,dest:null,route:null,plan:true,edit:false,add:false,connect:false,del:false,linking:false,robots:[],robot:null,placing:false,ghost:null,draft:{name:'',speed:0.5,orientation:0,sensorRange:2,maxDetour:5}};
+const S={levels:[],cur:0,views:{},wp:true,labels:true,sensors:true,sel:null,hover:null,filter:'',error:'',start:null,dest:null,route:null,plan:true,edit:false,add:false,connect:false,del:false,linking:false,robots:[],robot:null,placing:false,ghost:null,draft:{name:'',speed:0.5,orientation:0,sensorRange:2,maxDetour:5,runtime:8*3600}};
 let W=0,H=0;
 
 function lvl(){return S.levels[S.cur]}
@@ -427,8 +432,11 @@ function drawRobots(L,c){
       ctx.globalAlpha=blocked?0.9:0.6; ctx.lineWidth=blocked?2:1.5; ctx.setLineDash([5,5]); ctx.stroke(); ctx.restore();
     }
     const [x,y]=one(r.position,r.orientation,STATE_COLOR[r.state],1);
+    {const bv=Math.max(0,Math.min(100,r.battery??100)), w=Math.max(18,rad*1.6), bx=x-w/2, by=y+rad+4;
+      ctx.fillStyle=c.bg; ctx.fillRect(bx-1,by-1,w+2,6); ctx.fillStyle=battColor(bv); ctx.fillRect(bx,by,w*bv/100,4);
+      ctx.strokeStyle=css('--edge'); ctx.lineWidth=1; ctx.strokeRect(bx-0.5,by-0.5,w+1,5)}
     const hp=robotHealth(r);
-    if(hp<1||(r.faults&&r.faults.sensor)){   // a fault: amber (slower, or a sensor fault), red when it cannot move
+    if(hp<1||(r.faults&&(r.faults.sensor||r.faults.map))){   // a fault: amber (slower, sensor or map fault), red when it cannot move
       ctx.save(); const bx=x+rad*0.75, by=y-rad*0.75;
       ctx.fillStyle=hp<=0?css('--err'):'#d97706'; ctx.strokeStyle=c.bg; ctx.lineWidth=2;
       ctx.beginPath(); ctx.arc(bx,by,7,0,7); ctx.fill(); ctx.stroke();
@@ -579,6 +587,8 @@ const ICONS={
   move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
+  battery:'<rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M22 10.5v3"/>',
+  power:'<path d="M12 3v8"/><path d="M6.3 7.3a8 8 0 1 0 11.4 0"/>',
   route:'<circle cx="6" cy="19" r="2"/><circle cx="18" cy="5" r="2"/><path d="M8 19h7.5a3.5 3.5 0 0 0 0-7h-7a3.5 3.5 0 0 1 0-7H16"/>',
 };
 function svg(n,size=16){return `<svg viewBox="0 0 24 24" width="${size}" height="${size}" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">${ICONS[n]||''}</svg>`}
@@ -609,8 +619,8 @@ if(store('jobs')==='closed') setJobs(false);
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
 // Stuck: blocked with no way round at all (beyond the draft's six states)
-const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Charging:'#0891b2',Completed:'#15803d',Error:'#dc2626'};
-const STATE_ICON={Moving:'play',Busy:'play',Waiting:'clock',Paused:'pause',Stuck:'alert',Collision:'alert',Charging:'bolt',Completed:'check',Error:'alert'};
+const STATE_COLOR={Idle:'#64748b',Moving:'#2563eb',Busy:'#d97706',Waiting:'#a16207',Paused:'#7c3aed',Stuck:'#c2410c',Collision:'#be185d',Charging:'#0891b2',Offline:'#78716c',Completed:'#15803d',Error:'#dc2626'};
+const STATE_ICON={Moving:'play',Busy:'play',Waiting:'clock',Paused:'pause',Stuck:'alert',Collision:'alert',Charging:'bolt',Offline:'power',Completed:'check',Error:'alert'};
 const TASK_COLOR={Queued:'#64748b',Running:'#2563eb',Waiting:'#a16207',Completed:'#15803d',Failed:'#dc2626'};
 const TASK_ICON={Queued:'clock',Running:'play',Waiting:'pause',Completed:'check',Failed:'x'};
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
@@ -621,13 +631,60 @@ Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstac
 Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'job',jobFilter:store('jobs.filter')||'all'});
 S.edit=S.mode==='edit';
 let robotSeq=0, taskSeq=0;
+// Battery: how long a full battery lasts (runtime, s), typed as text such as "8 h", "1 day", "1h 30m", "5 mins"
+// (the same rules as the server). The battery drains over that time; at 0 % the robot is Offline until it is put on
+// a charging place, where it is charged to 100 % at once.
+function parseDuration(v){
+  if(typeof v==='number') return Number.isFinite(v)&&v>0?v:null;
+  if(typeof v!=='string') return null;
+  const unit={d:86400,h:3600,m:60,s:1}, re=/(\d+(?:\.\d+)?)\s*(days?|d|hours?|hrs?|h|minutes?|mins?|m|seconds?|secs?|s)\b/gi;
+  let total=0, used='';
+  for(const [all,n,u] of v.matchAll(re)){total+=+n*unit[u[0].toLowerCase()];used+=all}
+  return total>0&&v.replace(/[\s,]|and/gi,'').length===used.replace(/\s/g,'').length?total:null;
+}
+function dur(s){
+  s=Math.max(0,Math.round(s)); const d=Math.floor(s/86400), h=Math.floor(s%86400/3600), m=Math.floor(s%3600/60), sec=s%60;
+  return d?`${d} day${d>1?'s':''}${h?` ${h} h`:''}`:h?`${h} h${m?` ${m} min`:''}`:m?`${m} min${sec&&m<10?` ${sec} s`:''}`:`${sec} s`;
+}
+// How long, as days / hours / minutes / seconds boxes: scroll the mouse wheel over a box (or ↑ ↓, or type a number)
+// to change it. onchange(seconds) is called on every change; the total is never 0.
+function durationPicker(seconds,onchange){
+  const wrap=el('span',null,'dpick'), PARTS=[['days',86400,365],['h',3600,23],['min',60,59],['s',1,59]];
+  let total=Math.max(1,Math.round(seconds||0));
+  const split=t=>[Math.floor(t/86400),Math.floor(t%86400/3600),Math.floor(t%3600/60),t%60];
+  const boxes=PARTS.map(([unit,size,max],k)=>{
+    const i=el('input'); i.type='text'; i.inputMode='numeric'; i.className='dpart'; i.setAttribute('aria-label',unit==='h'?'hours':unit==='min'?'minutes':unit==='s'?'seconds':unit);
+    i.title='Scroll, or use ↑ ↓, or type';
+    const set=v=>{
+      const parts=split(total); parts[k]=Math.max(0,Math.min(max,v));
+      const t=parts[0]*86400+parts[1]*3600+parts[2]*60+parts[3];
+      if(t<=0){show();return}   // never 0: a battery that lasts no time at all
+      total=t; show(); onchange(total);
+    };
+    i.addEventListener('wheel',e=>{e.preventDefault();set(split(total)[k]+(e.deltaY<0?1:-1))},{passive:false});
+    i.onkeydown=e=>{if(e.key==='ArrowUp'||e.key==='ArrowDown'){e.preventDefault();set(split(total)[k]+(e.key==='ArrowUp'?1:-1))}};
+    i.oninput=()=>{const n=parseInt(i.value.replace(/\D/g,''),10);if(Number.isFinite(n))set(n)};
+    i.onblur=show;
+    wrap.append(i,el('span',unit,'dunit'));
+    return i;
+  });
+  function show(){split(total).forEach((v,k)=>{if(document.activeElement!==boxes[k]||boxes[k].value==='')boxes[k].value=String(v)})}
+  show(); return wrap;
+}
+// Charging places on the map: nodes with "charg" in their id or name (the same rule as the server).
+function chargers(){const out=[];for(const L of S.levels)for(const n of L.list)if(/charg/i.test(n.id+' '+(n.poi||'')))out.push({L,n});return out}
+// Carry a robot by hand to (x, y) on level L, on any level (robot:localize). The map follows it.
+function carryTo(r,L,x,y){r.level=L.name;r.position={x,y,z:L.z};S.robot=r;robotMoved(r);focusRobot(r);side();draw()}
+function battColor(v){return v<=20?css('--err'):v<=50?'#d97706':'#16a34a'}
+function battBadge(r){const v=Math.round(r.battery??100), s=el('span',null,'batt');s.style.setProperty('--c',battColor(v));s.innerHTML=svg('battery',13)+`<span>${v}%</span>`;s.title=`Battery ${v}%`;return s}
 function nextColor(){return ROUTE_COLORS.find(c=>!S.robots.some(r=>r.color===c))||ROUTE_COLORS[S.robots.length%ROUTE_COLORS.length]}
 // z is the level number (the node pose.z is a heading in radians, not a floor)
 function addRobot(x,y){
   const id='robot_'+(++robotSeq), d=S.draft;
   const r={robotID:id,name:d.name.trim()||'Robot '+robotSeq,state:'Idle',level:lvl().name,position:{x,y,z:lvl().z},
     orientation:Number.isFinite(+d.orientation)?+d.orientation:0,speed:+d.speed>0?+d.speed:0.5,activeTask:null,route:[],routeProgress:0,color:nextColor(),
-    sensorRange:+d.sensorRange>0?+d.sensorRange:2,maxDetour:+d.maxDetour>=0&&d.maxDetour!==''?+d.maxDetour:5,blockedBy:[],faults:{motor:0,wheel:0}};
+    sensorRange:+d.sensorRange>0?+d.sensorRange:2,maxDetour:+d.maxDetour>=0&&d.maxDetour!==''?+d.maxDetour:5,blockedBy:[],faults:{motor:0,wheel:0},
+    battery:100,runtime:parseDuration(d.runtime)||8*3600};
   S.robots.push(r); S.robot=r; S.placing=false; S.ghost=null; d.name='';
   return r;
 }
@@ -676,15 +733,16 @@ function robotChanged(r,fields){}
 // Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
 // multiply); at 100% it cannot move. A sensor fault (yes / no): it cannot sense obstacles or walls and drives into
 // them (Collision). Here it only marks the robot; api.js sends it to the server.
-function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false};r.faults[type]=value}
+function robotFault(r,type,value){r.faults=r.faults||{motor:0,wheel:0,sensor:false,map:false};r.faults[type]=value}
 function robotHealth(r){const f=r.faults||{};return (1-(f.motor||0)/100)*(1-(f.wheel||0)/100)}
 // A 0-100 % slider with its value beside it: amber while the robot is only slowed, red at 100 % (it cannot move).
 // The value is sent when the slider is let go (or changed with the keys); while it is dragged the panel is not rebuilt.
 let sliding=false;
-function faultSlider(box,label,value,set){
+function faultSlider(box,label,value,set,colorOf){
   const lab=el('label',null,'field'), row=el('span',null,'srow'), i=el('input'), out=el('output');
   i.type='range'; i.min=0; i.max=100; i.step=5; i.value=value; i.setAttribute('aria-label',label+' (%)');
-  const show=()=>{const v=+i.value;out.textContent=v+'%';row.style.setProperty('--c',v>=100?css('--err'):v>0?'#d97706':css('--accent'))};
+  colorOf=colorOf||(v=>v>=100?css('--err'):v>0?'#d97706':css('--accent'));
+  const show=()=>{const v=+i.value;out.textContent=v+'%';row.style.setProperty('--c',colorOf(v))};
   i.oninput=show;
   i.onpointerdown=()=>{sliding=true};
   i.onpointerup=i.onpointercancel=()=>{sliding=false};
@@ -698,9 +756,15 @@ function faultUI(rs,r){
   cb.onchange=()=>{robotFault(r,'sensor',cb.checked);side();draw()};
   lab.append(cb,' Sensor fault'); rs.append(lab);
   if(f.sensor) rs.append(el('p','Cannot sense obstacles or walls: it does not slow down, stop or go round them, and drives into them (Collision).','msg'));
+  // map switch fault: after a lift it keeps using the map of the floor it came from
+  const ml=el('label',null,'opt'), mb=el('input'); mb.type='checkbox'; mb.checked=!!f.map;
+  mb.onchange=()=>{robotFault(r,'map',mb.checked);side();draw()};
+  ml.append(mb,' Map switch fault'); rs.append(ml);
+  if(f.map) rs.append(el('p',r.mapLevel?`Its map did not switch: it is on ${r.level.split('#').pop()} but still using ${r.mapLevel.split('#').pop()}'s map. It stops for real walls and obstacles. Untick to switch the map: it then plans again.`
+    :'After a lift its map will not switch: it keeps using the map of the floor it came from.','msg'));
   const h=robotHealth(r);
   rs.append(el('p',h<=0?'Cannot move. Lower a fault below 100% and it carries on by itself.'
-    :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
+    :h<1?`Drives and turns at ${Math.round(h*100)}% speed.`:f.sensor||f.map?'No motor or wheel fault: it drives at full speed.':'No faults. A fault slows the robot down; at 100% it cannot move.',h<=0?'msg':'mute'));
 }
 // Low-level move (requirements draft 8.3 robot:move). Here it happens at once; api.js sends it to the server,
 // which drives the robot there over time. amount: metres for forward / backward, degrees for rotate (+ left, - right).
@@ -781,6 +845,7 @@ function banner(){
     i.oninput=()=>{S.draft.name=i.value}; l.append('Name',i); b.append(l);
     input('Speed m/s',S.draft.speed,v=>S.draft.speed=v,{min:0.05,step:0.1});
     input('Heading °',S.draft.orientation,v=>S.draft.orientation=v,{step:15});
+    {const l=el('span',null,'lead'); l.style.fontWeight='400'; l.append(el('span','Runs for','mute'),durationPicker(S.draft.runtime,v=>{S.draft.runtime=v})); l.title='How long a full battery lasts'; b.append(l)}
     button('x','Cancel','Cancel (Esc)',off);
   }else if(S.placingObs){
     lead('obstacle',`Click the map to place an obstacle on ${short(L.name)}`);
@@ -853,7 +918,7 @@ function robotsSection(a){
     const b=el('button',null,'rcard'+(r===S.robot?' on':'')), dot=el('span',null,'dot'), t=taskOf(r), txt=el('span',null,'rtext');
     dot.style.background=r.color;
     txt.append(el('b',r.name),el('small',t?`→ ${t.destinationName}`:short(r.level),'mute'));
-    b.append(dot,txt,statePill(r));
+    b.append(dot,txt,battBadge(r),statePill(r));
     b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
     const li=el('li'); li.append(b); ul.append(li);
   }
@@ -872,8 +937,17 @@ function robotDetail(a,r){
   if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
   if(r.blockedBy&&r.blockedBy.length) rows.push(['Blocked by',r.blockedBy.join(', ')]);
   if(t&&t.note) rows.push(['Now',t.note]);
+  if(r.mapLevel) rows.push(['Map in use',`${short(r.mapLevel)}'s map (did not switch)`]);
+  const bv=r.battery??100; rows.push(['Battery',r.state==='Offline'?'0% (empty)':r.state==='Charging'?`${Math.round(bv)}% (charging)`:`${Math.round(bv)}% · ${dur(bv/100*(r.runtime||8*3600))} left`]);
   for(const [k,v] of rows) d.append(el('dt',k),el('dd',v));
   box.append(d);
+  {const bb=progressBar(bv/100,null,battColor(bv)); bb.title=`Battery ${Math.round(bv)}%`; box.append(bb)}
+  if(r.state==='Offline'){
+    const p=el('p',null,'msg');p.innerHTML=svg('power',14)+'<span>Battery empty: it is <b>offline</b> and takes no commands. Carry it to a charging place (or drag it onto one): it charges to 100% at once and comes back online.</span>';box.append(p);
+    const cs=chargers();
+    if(cs.length){const row=el('div',null,'row');for(const {L,n} of cs.slice(0,6)){const b=ibtn('bolt',`Carry to ${n.poi||n.id}${S.levels.length>1?` (${short(L.name)})`:''}`,`Put it on ${n.poi||n.id}, on ${L.name}`,'primary');b.onclick=()=>carryTo(r,L,n.x,n.y);row.append(b)}box.append(row)}
+    else box.append(el('p','This map has no charging place (a node with “charg” in its name).','mute'));
+  }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
   const TABS=[['job','pin','Job'],['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];
@@ -881,13 +955,14 @@ function robotDetail(a,r){
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
     const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
-    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor);
+    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor||f.map);
     b.innerHTML=svg(warn?'alert':icon,14)+`<span>${label}</span>`;
     b.onclick=()=>{S.rtab=k;store('rtab',k);side()}; tabs.append(b);
   }
   box.append(tabs);
   const body=el('div'); box.append(body);
-  if(S.rtab==='job') taskPanel(body,r); else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
+  if(r.state==='Offline'&&S.rtab!=='settings') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
+  else if(S.rtab==='job') taskPanel(body,r); else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
   a.append(box);
 }
 // Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
@@ -967,6 +1042,7 @@ function moveUI(rs,r){
   rs.append(grid);
 }
 // Settings tab
+let runtimeTimer=null;
 function settingsUI(rs,r){
   field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
   field(rs,'Speed (m/s)',r.speed,'number',v=>{if(+v>0){r.speed=+v;robotChanged(r,{speed:r.speed})}},{min:0.05,step:0.1});
@@ -975,6 +1051,22 @@ function settingsUI(rs,r){
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
   field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
+  // carry it to another level by hand: it is put on the node there nearest where it is, and the map follows it
+  if(!taskOf(r)&&!r.activeMove&&S.levels.length>1){
+    const lab=el('label',null,'field'), sel=el('select');
+    for(const L of S.levels) sel.append(new Option(L.name,L.name));
+    sel.value=r.level; sel.title='Pick a level to carry the robot there (it is put on the nearest node)';
+    sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
+    lab.append(el('span','Carry to level'),sel); rs.append(lab);
+  }
+  // how long a full battery lasts: scroll the boxes; sent to the robot once you stop for half a second
+  const lasts=el('p',`A full battery lasts ${dur(r.runtime||8*3600)}. At 0% it is Offline until it is put on a charging place.`,'mute');
+  {const row=el('div',null,'field'); row.style.gridTemplateColumns='1fr'; row.style.gap='4px'; row.append(el('span','Runs for (how long a full battery lasts)'),durationPicker(r.runtime||8*3600,v=>{
+      r.runtime=v; lasts.textContent=`A full battery lasts ${dur(v)}. At 0% it is Offline until it is put on a charging place.`;
+      clearTimeout(runtimeTimer); runtimeTimer=setTimeout(()=>{robotChanged(r,{runtime:v});draw()},500)}));
+    rs.append(row)}
+  if(r.state!=='Offline') faultSlider(rs,'Battery',Math.round(r.battery??100),v=>{r.battery=v;robotChanged(r,{battery:v})},battColor);
+  rs.append(lasts);
   rs.append(el('p',taskOf(r)?'On a job: while it is Waiting, Stuck or Paused you can drag it on the map, out of the way. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
 }
 function liftName(id){const l=((S.levels.root.liftConfig||{}).lifts||[]).find(x=>String(x.id)===String(id));return l&&l.name&&l.name!==String(id)?`${l.name} (${id})`:String(id)}

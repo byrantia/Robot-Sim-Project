@@ -97,7 +97,7 @@
   const _add = addRobot;
   addRobot = function (x, y) {
     const r = _add(x, y);
-    call('robot:create', { name: r.name, speed: r.speed, sensorRange: r.sensorRange, maxDetour: r.maxDetour,
+    call('robot:create', { name: r.name, speed: r.speed, sensorRange: r.sensorRange, maxDetour: r.maxDetour, runtime: r.runtime,
       startPosition: { level: r.level, x: r.position.x, y: r.position.y, z: r.position.z, orientation: r.orientation } }).then((res) => {
       if (res.success) {
         r.robotID = res.data.robotID; r.state = res.data.state; r.position = res.data.position;   // the server sets z from the level
@@ -117,7 +117,7 @@
   };
   // Dragging a robot moves it on the server too (robot:localize). A robot on a task cannot be moved: it snaps back.
   robotMoved = function (r) {
-    call('robot:localize', { robotID: r.robotID, position: { x: r.position.x, y: r.position.y } }).then((res) => {
+    call('robot:localize', { robotID: r.robotID, level: r.level, position: { x: r.position.x, y: r.position.y } }).then((res) => {
       if (res.success) { Object.assign(r, res.data); side(); draw(); return; }
       fail(r, res);
       call('robot:get', { robotID: r.robotID }).then((g) => { if (g.success) { Object.assign(r, g.data); side(); draw(); } });
@@ -136,7 +136,7 @@
   // Faults set in the panel go to the server (robot:fault); its robot:update brings the result back.
   robotFault = function (r, type, value) {
     const p = { robotID: r.robotID, type };
-    if (type === 'sensor') p.active = !!value; else p.severity = value;   // sensor: yes / no; motor, wheel: %
+    if (type === 'sensor' || type === 'map') p.active = !!value; else p.severity = value;   // sensor, map: yes / no; motor, wheel: %
     call('robot:fault', p).then((res) => { if (!res.success) fail(r, res); });
   };
   // Clear error (after an emergency stop) or Clear collision (after a sensor fault crash): robot:start.
