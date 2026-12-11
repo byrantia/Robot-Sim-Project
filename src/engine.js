@@ -64,6 +64,23 @@ class Engine extends EventEmitter {
     this.reset(true); this._pushObstacles(); this.emit('map:loaded', nav.summary());
   }
   getMap() { return this.nav ? ok(this.nav.summary()) : fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.'); }
+  // location:list { level? }: the places a robot can be sent to by name: points of interest and charging places (an
+  // unnamed charging place is listed under its node id), in level order.
+  listLocations(p) {
+    if (!this.nav) return fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.');
+    if (p.level !== undefined && !this.nav.levelNames.includes(p.level)) return fail(C.INVALID, `No level "${p.level}" on the map.`);
+    const places = new Map();   // "level node" -> location
+    for (const q of this.nav.pois) places.set(`${q.level} ${q.node}`, { name: q.name, level: q.level, nodeID: q.node, x: q.x, y: q.y, charger: false });
+    for (const c of this.nav.chargers) {
+      const k = `${c.level} ${c.node}`;
+      if (places.has(k)) places.get(k).charger = true;
+      else places.set(k, { name: c.name, level: c.level, nodeID: c.node, x: c.x, y: c.y, charger: true });
+    }
+    const order = this.nav.levelNames;
+    const locations = [...places.values()].filter((l) => p.level === undefined || l.level === p.level)
+      .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+    return ok({ locations });
+  }
   // The dashboard reordered its levels: z (the level number) follows the new order for robots, start points and tasks.
   setLevelOrder(p) {
     if (!this.nav) return fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.');
@@ -215,8 +232,14 @@ class Engine extends EventEmitter {
     const t = typeof p.taskID === 'string' && this.tasks.get(p.taskID);
     if (!t) return fail(C.TASK_NOT_FOUND, `No task ${p.taskID}.`);
     if (!['Queued', 'Running', 'Waiting'].includes(t.status)) return fail(C.INVALID, `${t.taskID} is ${t.status}: only an active task can be cancelled.`);
-    Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: 'Cancelled before reaching the destination.',
-      error: { failureCode: C.TASK_CANCELLED, failureMessage: 'Cancelled (task:cancel).' }, note: null });
+    // reason (optional): why it is cancelled, kept on the job in place of the plain "Cancelled" (with failureCode, if
+    // given: the failure that made it pointless, such as 2003 no route when robot:navigate could not start it)
+    if (p.reason !== undefined && (typeof p.reason !== 'string' || !p.reason.trim())) return fail(C.INVALID, 'reason must be non-empty text.');
+    if (p.failureCode !== undefined && !Number.isInteger(p.failureCode)) return fail(C.INVALID, 'failureCode must be a whole number.');
+    const reason = p.reason && p.reason.trim().slice(0, 500), started = t.status !== 'Queued';
+    Object.assign(t, { status: 'Failed', endedAt: this.now(),
+      outcome: reason ? `${started ? 'Cancelled' : 'Not started'}: ${reason}` : 'Cancelled before reaching the destination.',
+      error: { failureCode: reason && p.failureCode !== undefined ? p.failureCode : C.TASK_CANCELLED, failureMessage: reason || 'Cancelled (task:cancel).' }, note: null });
     this._pushTask(t);
     const r = this.robots.get(t.robotID);
     if (r && r.activeTask === t.taskID) {
@@ -520,6 +543,18 @@ class Engine extends EventEmitter {
     this._startRoute(r, t, plan.route);
     this._pushTask(t); this._pushRobot(r);
     return ok(clone(t));
+  }
+  // robot:goto { robotID, location, level?, lift? }: task:assign then robot:navigate in one call. Bad input fails before
+  // a job is made. If the robot cannot start it (no route, busy ...) the job is cancelled with that failure as its
+  // reason, so no Queued job is left behind, and the failure is returned.
+  gotoLocation(p) {
+    const [r, e] = this._find(p); if (e) return e;
+    if (typeof p.location !== 'string' || !p.location.trim()) return fail(C.INVALID, 'location is required.');
+    const job = this.assignTask({ destination: p.location, level: p.level, lift: p.lift, robotID: r.robotID });
+    if (!job.success) return job;
+    const res = this.navigateRobot({ robotID: r.robotID, taskID: job.data.taskID });
+    if (!res.success) this.cancelTask({ taskID: job.data.taskID, reason: res.failureMessage, failureCode: res.failureCode });
+    return res;
   }
   // Puts the robot on a planned route for task t; tick() then drives it (turn, drive, lifts, obstacles).
   _startRoute(r, t, route) {

@@ -54,6 +54,17 @@ These codes are placeholders (`src/protocol.js`).
   With `robotID` the job is reserved for that robot.
 - `robot:navigate { robotID, taskID }` gives a Queued job to the robot: it plans the route (BFS on the nav graph, by
   lift if needed) and starts driving. One active job per robot. No route: 2003, and the job stays Queued.
+- `robot:goto { robotID, location, level?, lift? }` does both in one call (`location` is a point of interest name or
+  node id) and replies with the Task, Running. Bad input fails before a job is made (1002, 1001, 2002, 2004). If the
+  robot cannot start it (2003 no route, 1004 busy ...), the job is cancelled with that failure as its reason, so it
+  is Failed ("Not started: ..."), never left Queued, and the reply is the original failure.
+- `task:cancel { taskID, reason?, failureCode? }` ends a job (Failed). Without a reason it says "Cancelled
+  (task:cancel)" (3006). With one, the job keeps it: "Not started: <reason>" for a Queued job, with `failureCode`.
+- `location:list { level? }` gives `{ locations: [{ name, level, nodeID, x, y, charger }] }`: every point of interest
+  and charging place (an unnamed charging place under its node id), in level order. 1001 for an unknown level, 2004
+  with no map.
+- `map:list` gives `{ maps: [{ name, edited }] }`: the `.json` files in `data/`, sorted; `edited` is true for
+  `*_edited.json` (the dashboard's Save).
 - Each job has `createdAt` (task:assign), `startedAt` (robot:navigate) and `endedAt`: when it was Completed or Failed
   (cancelled, emergency stop). The Tasks list shows the end time; hover over a job for the full date and how long it took.
 

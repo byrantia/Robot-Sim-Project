@@ -65,9 +65,12 @@ const handlers = {
   'obstacle:remove': (p) => engine.removeObstacle(p),
   'task:assign': (p) => engine.assignTask(p),        // creates the job (Queued); nothing moves yet
   'robot:navigate': (p) => engine.navigateRobot(p),  // { robotID, taskID }: the robot takes the job and starts driving
+  'robot:goto': (p) => engine.gotoLocation(p),       // { robotID, location, level?, lift? }: task:assign + robot:navigate
+  'location:list': (p) => engine.listLocations(p),   // { level? }: points of interest and charging places
   'task:get': (p) => engine.getTask(p),
   'map:get': () => engine.getMap(),
   'map:level-order': (p) => engine.setLevelOrder(p),
+  'map:list': () => ok({ maps: fs.readdirSync(DATA).filter((n) => NAME.test(n)).sort().map((name) => ({ name, edited: EDITED.test(name) })) }),
   'sim:reset': () => engine.reset(),
   'sim:start': () => ok(sim.start()),
   'sim:resume': () => ok(sim.start()),
