@@ -65,6 +65,13 @@ details.sec:not([open])>summary::after{content:'+'}
 .sec-body{padding:2px 0 10px}
 .mute{color:var(--mute)}
 .opt{display:flex;gap:8px;align-items:center;margin:4px 0}
+.dtop{display:flex;justify-content:space-between;align-items:center;margin:4px 0 12px}
+.dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px;justify-content:center}
+.dpad button{padding:0;justify-content:center;border-radius:12px}
+.dpad button svg{width:20px;height:20px}
+.dpad .mid{border-radius:50%;width:40px;height:40px;place-self:center}
+.dinfo{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0 6px;font-size:12px}
+.dinfo .read{border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .menu{position:fixed;z-index:20;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px}
 .menu[hidden]{display:none}
 .menu h3{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
@@ -102,6 +109,10 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .rlist{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
 .rcard{width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:7px 8px;border-radius:8px}
 .rcard.on{border-color:var(--sel);box-shadow:inset 3px 0 0 var(--sel)}
+.rcard .chev{display:flex;color:var(--mute);margin-left:-2px}
+.rlist .detail{margin:4px 0 6px}
+.dhead .rid{flex:1;font-size:12px;color:var(--mute);font-family:ui-monospace,Consolas,monospace}
+#assign details.sec{margin-top:14px;border-top:1px solid var(--line);border-bottom:0}
 .rtext{display:flex;flex-direction:column;min-width:0;flex:1}
 .rtext small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .detail{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px}
@@ -609,6 +620,10 @@ const ICONS={
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/>',
   wrench:'<path d="M14.5 5.5a4.5 4.5 0 0 0 4.9 6.2L11 20a2.1 2.1 0 0 1-3-3l8.3-8.4a4.5 4.5 0 0 1-1.8-3.1z"/>',
   move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  // emergency stop: a red push button in a yellow ring (drawn in its own colours, not the text colour)
+  estop:'<circle cx="12" cy="12" r="10.5" fill="#facc15" stroke="#a16207" stroke-width="1"/><circle cx="12" cy="12" r="6.5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/><path d="M9.6 9.8a3.4 3.4 0 0 1 3.2-1.6" stroke="#fecaca" stroke-width="1.4"/>',
+  left:'<path d="M19 12H5M11 6l-6 6 6 6"/>', right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  keys:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/>',
   chevl:'<path d="m15 5-7 7 7 7"/>', chevr:'<path d="m9 5 7 7-7 7"/>', chevu:'<path d="m5 15 7-7 7 7"/>', chevd:'<path d="m5 9 7 7 7-7"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
@@ -655,7 +670,7 @@ const TASK_ICON={Queued:'clock',Running:'play',Waiting:'pause',Completed:'check'
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
 const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};
 const ACTIVE=new Set(['Queued','Running','Waiting']);
-Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},moveDraft:{distance:1,angle:90}});
+Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},teleop:false});
 // mode: 'test' (robots, obstacles, jobs) or 'edit' (the map itself); tool: what a click does in edit mode
 Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'drive',jobFilter:store('jobs.filter')||'all'});
 S.edit=S.mode==='edit';
@@ -979,6 +994,7 @@ function levelBar(){
   lvbarAt={cur:S.cur,top:list.scrollTop}; ends();
   if(had){const k=bar.querySelector(`[data-k="${CSS.escape(had)}"]`)||cur; if(k) k.focus()}
 }
+let foldFor=null;   // the robot S.folded applies to
 function robotsSection(a){
   const rs=section(a,'robots',`Robots (${S.robots.length})`,'robot');
   if(!S.robots.length){
@@ -986,20 +1002,24 @@ function robotsSection(a){
     const b=ibtn('robot','Add robot','Click, then click on the map','primary'); b.onclick=()=>startPlacing('robot');
     e.append(b); rs.append(e); return;
   }
+  // a robot chosen anywhere (here, on the map, in Assign job) opens; its card's arrow folds it closed again
+  if(S.robot!==foldFor){foldFor=S.robot;S.folded=false}
   const ul=el('ul',null,'rlist');
   for(const r of S.robots){
+    const open=r===S.robot&&!S.folded;
     const b=el('button',null,'rcard'+(r===S.robot?' on':'')), dot=el('span',null,'dot'), t=taskOf(r), txt=el('span',null,'rtext');
     dot.style.background=r.color;
     txt.append(el('b',r.name),el('small',t?`→ ${t.destinationName}`:short(r.level),'mute'));
-    b.append(dot,txt,battBadge(r),statePill(r));
-    b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
-    const li=el('li'); li.append(b); ul.append(li);
+    const chev=el('span',null,'chev'); chev.innerHTML=svg(open?'chevu':'chevd',16);
+    b.append(dot,txt,battBadge(r),statePill(r),chev);
+    b.setAttribute('aria-expanded',String(open)); b.title=open?'Close':'Open';
+    b.onclick=()=>{if(open)S.folded=true;else{S.robot=foldFor=r;S.folded=false;focusRobot(r)}side();draw()};
+    const li=el('li'); li.append(b); if(open) robotDetail(li,r); ul.append(li);
   }
   rs.append(ul);
+  if(!S.robot) rs.append(el('p','Open a robot to drive it or change its settings.','mute'));
   // always there, like Add obstacle: add another robot without going to the top bar
   const add=ibtn('robot','Add robot','Click, then click on the map'); add.setAttribute('aria-pressed',String(!!S.placing)); add.onclick=()=>startPlacing('robot');
-  if(S.robot) robotDetail(rs,S.robot);
-  else rs.append(el('p','Select a robot to give it a job, drive it, or change its settings.','mute'));
   rs.append(add);
 
 }
@@ -1009,7 +1029,7 @@ function robotDetail(a,r){
   dot.style.background=r.color;
   const loc=ibtn('locate','','Centre the map on it'); loc.onclick=()=>{focusRobot(r);draw()};
   const del=ibtn('trash','','Delete this robot','danger'); del.onclick=()=>{if(confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
-  head.append(dot,el('h3',r.name),statePill(r),loc,del); box.append(head);
+  head.append(el('span',r.robotID,'rid'),loc,del); box.append(head);   // name and state are on the card above
   const d=el('dl'), rows=[['Level',short(r.level)],['Position',`${r.position.x.toFixed(2)}, ${r.position.y.toFixed(2)} · ${Math.round(r.orientation)}°`]];
   if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
   if(r.blockedBy&&r.blockedBy.length) rows.push(['Blocked by',r.blockedBy.join(', ')]);
@@ -1038,7 +1058,7 @@ function robotDetail(a,r){
   }
   box.append(tabs);
   const body=el('div'); box.append(body);
-  if(r.state==='Offline'&&S.rtab!=='settings') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
+  if(r.state==='Offline'&&S.rtab==='faults') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
   else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
   a.append(box);
 }
@@ -1051,7 +1071,7 @@ function actionsRow(box,r){
     if(r.stopped) add('play','Resume','Carry on from where it stopped (robot:start)','primary',()=>resumeRobot(r));
     else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is until you resume it (robot:stop)','',()=>pauseRobot(r));
     add('x','Cancel',t?'End the job; the robot stays where it is (task:cancel)':'End the move (robot:move stop)','',()=>t?cancelTask(r,t):moveRobot(r,'stop',0));
-    add('stop','E-stop','Stop at once and end the job; the robot goes to Error (robot:emergency-stop)','danger',()=>stopRobot(r));
+    add('estop','E-stop','Stop at once and end the job; the robot goes to Error (robot:emergency-stop)','danger',()=>stopRobot(r));
   }
   if(r.state==='Collision') add('play','Clear collision','Carry on. With the sensor fault still on and the obstacle still there, it drives into it again (robot:start)','primary',()=>clearRobot(r));
   else if(r.state==='Error'&&robotHealth(r)>0) add('check','Clear error','Make it ready for a new job (robot:start)','primary',()=>clearRobot(r));
@@ -1102,22 +1122,66 @@ function taskPanel(rs,r){
   row.append(ab,pb); rs.append(row);
 }
 // Drive tab: single commands (robot:move), when it is not on a job.
+// Drive tab (robot:move): an arrow pad. ↑ / ↓ drive DRIVE_STEP metres, ← / → turn DRIVE_TURN degrees, ■ stops the move.
+// E-stop at the top left; Teleop at the top right. The pad and the keyboard only drive while Teleop is ON (hold an
+// arrow key to drive or turn, let go to stop); with it OFF only E-stop (and ■, to stop a move already going) work.
+const DRIVE_STEP=1, DRIVE_TURN=90;
 function moveUI(rs,r){
+  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);return}
   if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));return}
-  const m=r.activeMove;
-  if(m){
-    rs.append(el('p',(r.stopped?'Paused: ':'')+(m.command==='rotate'?`turning ${m.angle}°, ${Math.round(m.done)}° done`:`${m.command} ${m.distance} m, ${m.done.toFixed(2)} m done`),'hint'));
-    rs.append(el('p','Pause, Cancel move or E-stop it with the buttons above.','mute'));
-    return;
-  }
-  field(rs,'Distance (m)',S.moveDraft.distance,'number',v=>S.moveDraft.distance=v,{min:0.1,step:0.5});
-  field(rs,'Angle (°)',S.moveDraft.angle,'number',v=>S.moveDraft.angle=v,{min:1,step:15});
-  const grid=el('div',null,'drive'), dist=()=>+S.moveDraft.distance, ang=()=>+S.moveDraft.angle;
-  for(const [icon,label,command,amount] of [['up','Forward','forward',dist],['down','Backward','backward',dist],['rotl','Turn left','rotate',ang],['rotr','Turn right','rotate',()=>-ang()]]){
-    const b=ibtn(icon,label,`${label} (robot:move)`); b.onclick=()=>{moveRobot(r,command,amount());side();draw()}; grid.append(b);
-  }
-  rs.append(grid);
+  const m=r.activeMove, top=el('div',null,'dtop');
+  const es=ibtn('estop','E-stop','Stop at once; the robot goes to Error until cleared (robot:emergency-stop)','danger');
+  es.onclick=()=>{teleStop();stopRobot(r);side();draw()};
+  const tp=ibtn('keys',S.teleop?'Teleop ON':'Teleop OFF',S.teleop?'The arrow keys drive the selected robot. Click to turn off.':'Drive the selected robot with the arrow keys',S.teleop?'primary':'');
+  tp.setAttribute('aria-pressed',String(S.teleop)); tp.onclick=()=>setTeleop(!S.teleop);
+  top.append(es,tp); rs.append(top);
+  levelField(rs,r);
+  const pad=el('div',null,'dpad'), on=S.teleop;
+  const key=(icon,label,row,col,fn,cls)=>{
+    const b=ibtn(icon,'',on?label:'Turn Teleop on to drive',cls); b.style.gridRow=row; b.style.gridColumn=col;
+    b.disabled=!on; b.onclick=()=>{fn();side();draw()}; pad.append(b); return b;
+  };
+  key('up',`Forward ${DRIVE_STEP} m (or hold ↑)`,1,2,()=>moveRobot(r,'forward',DRIVE_STEP));
+  key('rotl',`Turn left ${DRIVE_TURN}° (or hold ←)`,2,1,()=>moveRobot(r,'rotate',DRIVE_TURN));
+  const st=key('stop','Stop the move',2,2,()=>{teleStop();moveRobot(r,'stop',0)},'mid');
+  st.disabled=!m; st.title='Stop the move';   // stopping a move already going always works
+  key('rotr',`Turn right ${DRIVE_TURN}° (or hold →)`,2,3,()=>moveRobot(r,'rotate',-DRIVE_TURN));
+  key('down',`Backward ${DRIVE_STEP} m (or hold ↓)`,3,2,()=>moveRobot(r,'backward',DRIVE_STEP));
+  rs.append(pad);
+  const info=el('div',null,'dinfo');
+  const now=!m?'Ready':(r.stopped?'Paused: ':'')+(m.command==='rotate'?`turning ${m.angle>0?'left':'right'}, ${Math.round(m.done)}°`:`${m.command}, ${m.done.toFixed(2)} m`);
+  const rd=el('span',`${Math.round(r.orientation)}° · ${(+r.speed).toFixed(2)} m/s`,'read'); rd.title='Heading · speed';
+  info.append(el('span',now,m?'':'mute'),rd); rs.append(info);
+  rs.append(on?el('p',`Teleop on for ${r.name}: click an arrow to drive ${DRIVE_STEP} m or turn ${DRIVE_TURN}°, or hold an arrow key on the keyboard and let go to stop.`,'hint')
+    :el('p','Teleop is off: turn it on to drive.','mute'));
 }
+// Level dropdown (Drive tab): carry the robot to another level by hand. It is put on the node there nearest where it
+// is, and the map follows it. Not while it is moving (finish or stop the move first).
+function levelField(rs,r){
+  if(S.levels.length<2) return;
+  const lab=el('label',null,'field'), sel=el('select');
+  for(let i=S.levels.length-1;i>=0;i--) sel.append(new Option(S.levels[i].name,S.levels[i].name));   // highest first, as in the level bar
+  sel.value=r.level; sel.disabled=!!r.activeMove;
+  sel.title=sel.disabled?'Stop the move first':'Put the robot on this level (on the node nearest where it is)';
+  sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
+  lab.append(el('span','Level'),sel); rs.append(lab);
+}
+// Teleop: while on, holding an arrow key drives the selected robot (↑ / ↓) or turns it (← / →); letting go stops it.
+// Typing in a field is left alone.
+const TELEOP_KEYS={ArrowUp:['forward',50],ArrowDown:['backward',50],ArrowLeft:['rotate',720],ArrowRight:['rotate',-720]};
+let teleHeld=null;   // { key, r }: the key held down and the robot it drives
+function setTeleop(on){S.teleop=on;if(!on)teleStop();side();draw()}
+function teleStop(){if(teleHeld){moveRobot(teleHeld.r,'stop',0);teleHeld=null}}
+document.addEventListener('keydown',e=>{
+  if(!S.teleop||S.mode!=='test'||!S.robot||!TELEOP_KEYS[e.key]) return;
+  if(e.target.closest&&e.target.closest('input,select,textarea')) return;
+  e.preventDefault(); e.stopPropagation();
+  if(e.repeat||(teleHeld&&teleHeld.key===e.key)) return;
+  const r=S.robot; if(taskOf(r)||r.state==='Offline') return;
+  teleHeld={key:e.key,r}; const [c,a]=TELEOP_KEYS[e.key]; moveRobot(r,c,a); side(); draw();
+},true);
+document.addEventListener('keyup',e=>{if(teleHeld&&e.key===teleHeld.key){e.preventDefault();teleStop();side();draw()}},true);
+addEventListener('blur',()=>teleStop());
 // Settings tab
 let runtimeTimer=null;
 function settingsUI(rs,r){
@@ -1128,14 +1192,6 @@ function settingsUI(rs,r){
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
   field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
-  // carry it to another level by hand: it is put on the node there nearest where it is, and the map follows it
-  if(!taskOf(r)&&!r.activeMove&&S.levels.length>1){
-    const lab=el('label',null,'field'), sel=el('select');
-    for(const L of S.levels) sel.append(new Option(L.name,L.name));
-    sel.value=r.level; sel.title='Pick a level to carry the robot there (it is put on the nearest node)';
-    sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
-    lab.append(el('span','Carry to level'),sel); rs.append(lab);
-  }
   // how long a full battery lasts: scroll the boxes; sent to the robot once you stop for half a second
   const lasts=el('p',`A full battery lasts ${dur(r.runtime||8*3600)}. At 0% it is Offline until it is put on a charging place.`,'mute');
   {const row=el('div',null,'field'); row.style.gridTemplateColumns='1fr'; row.style.gap='4px'; row.append(el('span','Runs for (how long a full battery lasts)'),durationPicker(r.runtime||8*3600,v=>{
@@ -1290,6 +1346,10 @@ function editUI(root){
 // ---------- right panel: assign a job ----------
 function assignUI(){
   const a=$('#assign'); a.textContent='';
+  assignJob(a);
+  if(S.levels.length) poisSection(a);   // Places, under it
+}
+function assignJob(a){
   const head=el('div',null,'jhead'), h=el('h2'); h.innerHTML=svg('pin')+'<span>Assign job</span>'; head.append(h); a.append(head);
   if(!S.levels.length){a.append(el('p','Open a map first.','mute'));return}
   if(S.mode==='edit'){
@@ -1386,7 +1446,6 @@ function side(){
   msgUI(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
   if(!$('#viewmenu').hidden) viewMenu();
-  poisSection(a);
   jobsUI();
   assignUI();
   saveState();

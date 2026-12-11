@@ -21,12 +21,17 @@ A bar over the map always says what a click on the map will do.
 3. In the **Assign job** panel on the right, choose the robot (or select it in the left panel or on the map), a
    destination (and a lift, if it is on another level), then press **Start job**, or use **Pick on map**. The page
    sends `task:assign`, then `robot:navigate`. While the robot is on a job, the panel shows the job and its route.
+   **Places** (every point of interest, with a search box) is under it: click one to find it on the map.
 4. **Job history**, at the bottom of the left panel, lists every job: status, robot, destination, progress, what it is
    doing now, and when it started and ended. Active jobs have Pause, Cancel and Locate buttons; a Queued job that
    could not start has Cancel, and keeps the reason. Filter Active or All; the arrow next to the title folds it away.
    A job that fails to start shows the real reason (for example "No route for robot_1 to …").
-5. The robot's card has **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive** (`robot:move`),
-   **Settings** and **Faults**.
+5. Click a robot's card in the left panel (the arrow on it) to open or close its details, right under the card.
+   They have **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive**, **Settings** and
+   **Faults**. **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
+   turn 90°, and the middle button stops the move. **E-stop** is at its top left. The pad only works while **Teleop**
+   (top right) is ON; then the keyboard drives the selected robot too: hold ↑ / ↓ to drive, ← / → to turn, and let go
+   to stop. With Teleop OFF only E-stop (and stopping a move already going) work.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
 7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
@@ -177,8 +182,8 @@ no further than that.
 
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.
-- To another level: **Carry to level** in the robot's Settings tab (for a robot without a job). It is put on the
-  nearest node there and the map follows it; then drag it where you want.
+- To another level: the **Level** dropdown in the robot's Drive tab (for a robot without a job, Offline ones too;
+  not while it is moving). It is put on the nearest node there and the map follows it; then drag it where you want.
 - A robot with no job just moves there, and that becomes its start point for `sim:reset`.
 - A robot on a job can be moved while it is Waiting, Stuck or Paused, like pushing it out of the way in real life.
   - It plans its route again from where you drop it, and carries on (a paused robot stays paused until Resume).

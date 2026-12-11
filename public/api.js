@@ -87,7 +87,7 @@
     side(); draw();
   };
   const _stop = stopRobot;
-  stopRobot = function (r) { if (taskOf(r) || r.activeMove) call('robot:emergency-stop', { robotID: r.robotID }); _stop(r); };
+  stopRobot = function (r) { call('robot:emergency-stop', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); _stop(r); };
   // Stop is a pause (robot:stop) until Resume (robot:start); Cancel task is task:cancel. The server holds the robot meanwhile.
   pauseRobot = function (r) { call('robot:stop', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
   resumeRobot = function (r) { call('robot:start', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
