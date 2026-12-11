@@ -18,17 +18,27 @@ A bar over the map always says what a click on the map will do.
    once the server has it.
 2. In **Test** mode, press **Add robot** in the top bar, then click on the map. The bar over the map holds its name,
    speed and heading. The server creates it and gives it its ID.
-3. Select the robot in the left panel. In its **Job** tab, choose a destination (and a lift, if it is on another
-   level), then press **Start job**, or use **Pick on map**. The page sends `task:assign`, then `robot:navigate`.
-4. The **Jobs** panel on the right shows every job: status, robot, destination, progress, what it is doing now, and
-   when it started and ended. Active jobs have Pause, Cancel and Locate buttons. You can filter Active or All.
-5. The robot's card has **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Job**, **Drive**
-   (`robot:move`), **Settings** and **Faults**.
+3. In the **Assign job** panel on the right, choose the robot (or select it in the left panel or on the map), a
+   destination (and a lift, if it is on another level), then press **Start job**, or use **Pick on map**. The page
+   sends `task:assign`, then `robot:navigate`. While the robot is on a job, the panel shows the job and its route.
+4. **Job history**, at the bottom of the left panel, lists every job: status, robot, destination, progress, what it is
+   doing now, and when it started and ended. Active jobs have Pause, Cancel and Locate buttons; a Queued job that
+   could not start has Cancel, and keeps the reason. Filter Active or All; the arrow next to the title folds it away.
+   A job that fails to start shows the real reason (for example "No route for robot_1 to …").
+5. The robot's card has **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive** (`robot:move`),
+   **Settings** and **Faults**.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
 7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
-   drag levels into a new order. **Esc** goes back to Select & move.
-8. The buttons at the top left and right hide or show the left panel and the Jobs panel.
+   drag levels into a new order in the level bar. **Esc** goes back to Select & move.
+8. The button at the top left hides or shows the left panel; the arrow tab in the top right corner of the map hides
+   or shows the Assign job panel.
+9. Levels are in the **level bar** on the right of the map, highest at the top: click one (or use the arrow keys).
+   It shows 4 levels at a time; with more, ▲ / ▼ (or the mouse wheel) scroll it. A small number shows how many
+   robots are on a level. In **Edit map** mode, drag a level up or down in the bar (or Alt+↑ / Alt+↓) to change the
+   order; "Order changed" shows until you Save, and Undo puts it back.
+10. **View** in the top bar (left of Open map) chooses what the map shows: waypoints, place names, robot sensor
+    ranges (Test mode) and the floor plan.
 
 ## Replies (draft 7.5)
 `{ success: true, data }` or `{ success: false, failureCode, failureMessage }`

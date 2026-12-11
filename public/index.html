@@ -39,14 +39,22 @@ button:disabled{opacity:.45;cursor:default}
 .seg button[aria-selected="true"]{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
 .seg.small button{padding:3px 9px;font-size:12px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* layout: left panel, map, jobs panel */
+/* layout: left panel (tools, job history at the bottom), map, Assign job panel */
 main{flex:1;min-height:0;display:grid;grid-template-columns:310px minmax(0,1fr) 330px}
-main.noside{grid-template-columns:minmax(0,1fr) 330px} main.noside #side{display:none}
-main.nojobs{grid-template-columns:310px minmax(0,1fr)} main.nojobs #jobs{display:none}
-main.noside.nojobs{grid-template-columns:minmax(0,1fr)}
+main.noside{grid-template-columns:minmax(0,1fr) 330px} main.noside #sidebar{display:none}
+main.noassign{grid-template-columns:310px minmax(0,1fr)} main.noassign #assign{display:none}
+main.noside.noassign{grid-template-columns:minmax(0,1fr)}
 aside{overflow-y:auto;overflow-x:hidden;background:var(--panel);padding:12px 14px}
-#side{border-right:1px solid var(--line)}
-#jobs{border-left:1px solid var(--line)}
+#sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0;overflow:hidden}
+#side{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px}
+#history{flex:none;max-height:45%;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--panel);box-shadow:0 -4px 12px rgba(0,0,0,.08)}
+#history .jhead{padding:8px 14px;margin:0}
+#history .hbody{overflow-y:auto;padding:0 14px 10px}
+#history .htoggle{flex:1;display:flex;align-items:center;gap:6px;border:0;background:transparent;padding:2px 0;font-size:14px;font-weight:650;color:var(--ink);text-align:left}
+#history .emptybox{padding:10px 8px}
+#assign{border-left:1px solid var(--line)}
+.edgetab{position:absolute;right:0;top:12px;width:24px;height:44px;padding:0;border-radius:22px 0 0 22px;border:1px solid var(--accent);border-right:0;display:flex;align-items:center;justify-content:center;z-index:3;color:var(--accent);box-shadow:var(--shadow)}
+.edgetab:hover{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
 /* sections */
 details.sec{border-bottom:1px solid var(--line);padding:4px 0}
 details.sec>summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--mute);padding:6px 0;list-style:none;display:flex;align-items:center;gap:7px}
@@ -55,15 +63,12 @@ details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::after{content:'−'}
 details.sec:not([open])>summary::after{content:'+'}
 .sec-body{padding:2px 0 10px}
-.levels{display:flex;flex-direction:column;gap:6px}
-.level{text-align:left;display:flex;justify-content:space-between;gap:8px;width:100%}
-.level[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.level[draggable="true"]{cursor:grab}
-.level.dragging{opacity:.45}
-.level.drop-before{box-shadow:inset 0 3px 0 var(--accent)}
-.level.drop-after{box-shadow:inset 0 -3px 0 var(--accent)}
-.level small,.mute{color:var(--mute)}
+.mute{color:var(--mute)}
 .opt{display:flex;gap:8px;align-items:center;margin:4px 0}
+.menu{position:fixed;z-index:20;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px}
+.menu[hidden]{display:none}
+.menu h3{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
+.menu .opt{cursor:pointer;margin:6px 0}
 .places{list-style:none;margin:6px 0 0;padding:0;max-height:240px;overflow:auto}
 .places button{border:0;width:100%;text-align:left;padding:4px 6px;border-radius:4px}
 .places button.on{background:var(--bg);color:var(--sel);font-weight:600}
@@ -122,8 +127,8 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .jhead h2{font-size:15px;margin:0;flex:1;display:flex;gap:6px;align-items:center}
 .card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 8px;background:var(--panel)}
 .card.on{border-color:var(--sel)}
-.job{cursor:pointer}
-.job:hover{border-color:var(--accent)}
+.job.open{cursor:pointer}
+.job.open:hover{border-color:var(--accent)}
 .jtop{display:flex;align-items:center;gap:8px}
 .jtop .mute{margin-left:auto;font-size:12px}
 .jmain{display:flex;align-items:center;gap:6px;margin-top:7px;font-weight:600;flex-wrap:wrap}
@@ -137,12 +142,28 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .stage{position:relative;min-height:0;min-width:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 canvas.drag{cursor:grabbing}
-.banner{position:absolute;top:12px;left:12px;right:12px;margin:0 auto;width:max-content;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100% - 24px);box-sizing:border-box;z-index:2}
+.banner{position:absolute;top:12px;left:12px;right:36px;margin:0 auto;width:max-content;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100% - 48px);box-sizing:border-box;z-index:2}
 .banner[hidden]{display:none}
 .banner .lead{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .banner label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mute)}
 .banner input{width:76px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+.lvbar{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:58px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:2}
+.lvbar[hidden]{display:none}
+.lvbar .lvs{display:flex;flex-direction:column;gap:4px;overflow-y:auto;max-height:172px;scrollbar-width:none;scroll-snap-type:y mandatory;overscroll-behavior:contain}
+.lvbar .lvs::-webkit-scrollbar{display:none}
+.lvbar .lv{scroll-snap-align:start}
+.lvbar button{position:relative;flex:none;border:0;background:transparent;border-radius:10px;padding:0 2px;height:40px;display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lvbar .lv:hover:not([aria-pressed="true"]){background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
+.lvbar .lv[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.lvbar .arrow{height:32px;color:var(--ink)}
+.lvbar .arrow:disabled{background:var(--bg);color:var(--mute);opacity:.55;cursor:default}
+.lvbar .badge{position:absolute;top:2px;right:2px;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;border-radius:8px;font-size:10px;line-height:15px;background:var(--poi);color:#0b1220}
+.lvbar.edit .lv{cursor:grab}
+.lvbar .lv.dragging{opacity:.4}
+.lvbar .lv.drop-above{box-shadow:inset 0 3px 0 var(--accent)}
+.lvbar .lv.drop-below{box-shadow:inset 0 -3px 0 var(--accent)}
+.lvbar .lvnote{font-size:10px;line-height:1.2;text-align:center;color:var(--accent)}
 .zoom button{width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center}
 .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;display:none;max-width:260px}
 .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;pointer-events:none}
@@ -150,8 +171,8 @@ canvas.drag{cursor:grabbing}
 .empty p{margin:0;max-width:34ch;color:var(--mute)}
 /* narrower screens: icons only in the top bar, then panels below the map */
 @media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}}
-@media (max-width:820px){main,main.noside,main.nojobs{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
-  .stage{order:-1}#side,#jobs{border:0;border-top:1px solid var(--line);max-height:45vh}}
+@media (max-width:820px){main,main.noside,main.noassign{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
+  .stage{order:-1}#sidebar,#assign{border:0;border-top:1px solid var(--line);max-height:45vh}}
 </style>
 </head>
 <body>
@@ -182,20 +203,23 @@ canvas.drag{cursor:grabbing}
   <span class="spacer"></span>
   <span id="status" role="status"></span>
   <span id="conn"></span>
+  <button id="viewbtn" class="ibtn" data-icon="eye" aria-haspopup="true" aria-expanded="false" aria-controls="viewmenu" title="What the map shows" disabled><span class="lbl">View</span></button>
   <button id="open" class="ibtn" data-icon="open" title="Open a map (nav graph JSON)"><span class="lbl">Open map</span></button>
-  <button id="jobsbtn" class="ibtn icon" data-icon="jobs" aria-expanded="true" aria-controls="jobs" title="Show or hide the jobs panel"></button>
   <input id="file" type="file" accept=".json,application/json" hidden>
 </header>
+<div id="viewmenu" class="menu" role="group" aria-label="Map view" hidden></div>
 <main>
-  <aside id="side" aria-label="Tools"><p class="mute">Open a map (nav graph JSON) to start.</p></aside>
+  <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
   <div class="stage" id="stage">
     <canvas id="cv" aria-label="Map"></canvas>
     <div class="banner" id="banner" role="status" hidden></div>
     <div class="empty" id="empty"><p>Drop a map (nav graph JSON) here, or choose one.</p><button id="open2" class="primary">Choose file</button></div>
+    <div class="lvbar" id="lvbar" hidden></div>
     <div class="zoom"><button id="zin" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button><button id="zout" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button><button id="fit" aria-label="Fit to screen" title="Fit to screen" data-icon="fit"></button></div>
     <div class="tip" id="tip"></div>
+    <button id="rightbtn" class="edgetab" aria-controls="assign" aria-expanded="true"></button>
   </div>
-  <aside id="jobs" aria-label="Jobs"></aside>
+  <aside id="assign" aria-label="Assign job"></aside>
 </main>
 <script>
 /*PARSE_START*/
@@ -572,7 +596,7 @@ const ICONS={
   save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>', open:'<path d="M3 6.5h6l2 2h10V19H3z"/>',
   test:'<path d="M9 3h6M10 3v6l-5.5 10a1.4 1.4 0 0 0 1.2 2h12.6a1.4 1.4 0 0 0 1.2-2L14 9V3"/><path d="M7.5 15h9"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', cursor:'<path d="m5 3 14 6.5-6 2-2.5 6.5z"/>',
-  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M3 3l7 7M7 10h3V7M21 3l-7 7M14 7v3h3M3 21l7-7M7 14h3v3M21 21l-7-7M14 17v-3h3"/>',
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   jobs:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6M9 18h3"/>',
@@ -585,6 +609,7 @@ const ICONS={
   gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/>',
   wrench:'<path d="M14.5 5.5a4.5 4.5 0 0 0 4.9 6.2L11 20a2.1 2.1 0 0 1-3-3l8.3-8.4a4.5 4.5 0 0 1-1.8-3.1z"/>',
   move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  chevl:'<path d="m15 5-7 7 7 7"/>', chevr:'<path d="m9 5 7 7-7 7"/>', chevu:'<path d="m5 15 7-7 7 7"/>', chevd:'<path d="m5 9 7 7 7-7"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
   battery:'<rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M22 10.5v3"/>',
@@ -608,13 +633,17 @@ function short(name){
 }
 for(const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon));
 
-// Panels: the left one (tools for the mode) and the right one (jobs) can each be hidden.
+// Panels: the left one (tools for the mode, job history) and the right one (Assign job) can each be hidden.
 function setPanel(open){$('main').classList.toggle('noside',!open);$('#panel').setAttribute('aria-expanded',String(open));store('panel',open?'open':'closed')}
-function setJobs(open){$('main').classList.toggle('nojobs',!open);$('#jobsbtn').setAttribute('aria-expanded',String(open));store('jobs',open?'open':'closed')}
+function setAssign(open){
+  $('main').classList.toggle('noassign',!open); const b=$('#rightbtn');
+  b.innerHTML=svg(open?'chevr':'chevl',16); b.title=open?'Hide the Assign job panel':'Show the Assign job panel';
+  b.setAttribute('aria-label',b.title); b.setAttribute('aria-expanded',String(open)); store('right',open?'open':'closed');
+}
 $('#panel').onclick=()=>setPanel($('main').classList.contains('noside'));
-$('#jobsbtn').onclick=()=>setJobs($('main').classList.contains('nojobs'));
+$('#rightbtn').onclick=()=>setAssign($('main').classList.contains('noassign'));
 if(store('panel')==='closed') setPanel(false);
-if(store('jobs')==='closed') setJobs(false);
+setAssign(store('right')!=='closed');
 
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
@@ -628,7 +657,7 @@ const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};
 const ACTIVE=new Set(['Queued','Running','Waiting']);
 Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},moveDraft:{distance:1,angle:90}});
 // mode: 'test' (robots, obstacles, jobs) or 'edit' (the map itself); tool: what a click does in edit mode
-Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'job',jobFilter:store('jobs.filter')||'all'});
+Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'drive',jobFilter:store('jobs.filter')||'all'});
 S.edit=S.mode==='edit';
 let robotSeq=0, taskSeq=0;
 // Battery: how long a full battery lasts (runtime, s), typed as text such as "8 h", "1 day", "1h 30m", "5 mins"
@@ -824,6 +853,7 @@ function updateHeader(){
   $('#testtools').hidden=edit; $('#edittools').hidden=!edit;
   $('#add-robot').setAttribute('aria-pressed',String(!!S.placing)); $('#add-obstacle').setAttribute('aria-pressed',String(!!S.placingObs));
   $('#add-robot').disabled=$('#add-obstacle').disabled=!has;
+  $('#viewbtn').disabled=!has; if(!has) closeView();
   for(const b of document.querySelectorAll('[data-tool]')){b.setAttribute('aria-pressed',String(S.tool===b.dataset.tool));b.disabled=!has}
 }
 // The bar over the map: what a click on the map does now, with the few settings for it. Rebuilt only when that
@@ -883,28 +913,71 @@ function msgUI(a){
   const p=el('p',null,'msg'), x=ibtn('x','','Dismiss'); p.setAttribute('role','alert');
   x.onclick=()=>{S.msg='';side()}; p.append(el('span',S.msg),x); a.append(p);
 }
-function levelsSection(a){
-  const edit=S.mode==='edit', s=section(a,'levels',S.levels.site?'Levels in '+S.levels.site:'Levels','layers');
-  const lv=el('div',null,'levels');
-  S.levels.forEach((L,i)=>{
-    const b=el('button',null,'level'); b.setAttribute('aria-pressed',String(i===S.cur));
-    const n=S.robots.filter(r=>r.level===L.name).length;
-    b.append(el('span',L.name),el('small',edit?(L.floor!=null?`floor ${L.floor}, `:'')+`${L.list.length} nodes`:n?`${n} robot${n>1?'s':''}`:L.floor!=null?`floor ${L.floor}`:''));
-    b.onclick=()=>{S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw()};
-    if(edit&&S.levels.length>1){
-      const after=e=>{const r=b.getBoundingClientRect();return e.clientY>r.top+r.height/2};
-      b.draggable=true; b.title='Drag to reorder (or Alt+↑ / Alt+↓)';
+// Levels: a floating bar on the map, highest level at the top. ▲ / ▼ step a level; click one to show it.
+// Edit map mode: drag a level (or Alt+↑ / Alt+↓) to change the order (the level number z follows it).
+let lvbarKey='', lvbarAt=null;   // lvbarAt: { cur, top }: where the list was scrolled, kept when it is rebuilt
+function goLevel(i){
+  if(i<0||i>=S.levels.length||i===S.cur) return;
+  S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw();
+}
+function levelBar(){
+  const bar=$('#lvbar'), edit=S.mode==='edit', n=S.levels.length;
+  if(!n){bar.hidden=true;lvbarKey='';return}
+  if(dragLv!=null) return;   // not rebuilt mid-drag
+  const count=L=>S.robots.filter(r=>r.level===L.name).length, changed=edit&&orderChanged();
+  const key=JSON.stringify([S.cur,edit,changed,S.levels.map(L=>[L.name,edit?L.list.length:count(L)])]);
+  if(key===lvbarKey&&!bar.hidden) return;   // nothing to redraw (keeps focus and scroll)
+  lvbarKey=key;
+  const had=bar.contains(document.activeElement)&&document.activeElement.dataset.k;
+  bar.hidden=false; bar.textContent=''; bar.classList.toggle('edit',edit&&n>1);
+  bar.setAttribute('role','toolbar'); bar.setAttribute('aria-label',S.levels.site?'Levels in '+S.levels.site:'Levels');
+  bar.title=edit&&n>1?'Drag a level to change the order (Alt+↑ / Alt+↓)':'';
+  const list=el('div',null,'lvs'), STEP=44;   // one level: 40 px + 4 px gap
+  // ▲ / ▼ scroll the list a level at a time (only when there are more than 4 levels); dragging a level onto one
+  // scrolls too, so a level can be dragged past the ones out of sight
+  const arrow=(icon,k,dir,label)=>{
+    const b=el('button',null,'arrow');b.innerHTML=svg(icon,18);b.dataset.k=k;b.title=label;b.setAttribute('aria-label',label);
+    b.onclick=()=>list.scrollBy({top:dir*STEP,behavior:'smooth'});
+    b.ondragenter=b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();const t=performance.now();if(t-(b.last||0)>350){b.last=t;list.scrollBy({top:dir*STEP,behavior:'smooth'})}};
+    return b;
+  };
+  const up=arrow('up','up',-1,'Show higher levels'), down=arrow('down','down',1,'Show lower levels');
+  const ends=()=>{up.disabled=list.scrollTop<=1;down.disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;if(lvbarAt)lvbarAt.top=list.scrollTop};
+  list.onscroll=ends;
+  for(let i=n-1;i>=0;i--){   // top of the bar = highest level
+    const L=S.levels[i], b=el('button',null,'lv'), c=count(L);
+    b.dataset.k='lv:'+L.name; b.setAttribute('aria-pressed',String(i===S.cur));
+    b.append(el('span',short(L.name)));
+    if(!edit&&c){const g=el('span',String(c),'badge');b.append(g)}
+    b.title=[L.name,L.floor!=null?'floor '+L.floor:'',edit?L.list.length+' nodes':c?c+' robot'+(c>1?'s':''):''].filter(Boolean).join(' · ');
+    b.setAttribute('aria-label',b.title);
+    b.onclick=()=>goLevel(i);
+    b.onkeydown=e=>{
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown') return;
+      e.preventDefault(); const to=i+(e.key==='ArrowUp'?1:-1);
+      if(e.altKey&&edit) moveLevel(i,to); else goLevel(to);
+      const nb=bar.querySelector(`[data-k="lv:${CSS.escape((S.levels[to]||L).name)}"]`); if(nb) nb.focus();
+    };
+    if(edit&&n>1){
+      const above=e=>{const r=b.getBoundingClientRect();return e.clientY<r.top+r.height/2};
+      b.draggable=true;
       b.ondragstart=e=>{dragLv=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',L.name);b.classList.add('dragging')};
-      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging')};
-      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const z=after(e);b.classList.toggle('drop-before',!z);b.classList.toggle('drop-after',z)};
-      b.ondragleave=()=>b.classList.remove('drop-before','drop-after');
-      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const f=dragLv;let to=i+(after(e)?1:0);if(f<to)to--;dragLv=null;moveLevel(f,to)};
-      b.onkeydown=e=>{if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const to=i+(e.key==='ArrowUp'?-1:1);moveLevel(i,to);const nb=$('#side .levels').children[to];if(nb)nb.focus()};
+      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging');levelBar()};
+      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();const up=above(e);b.classList.toggle('drop-above',up);b.classList.toggle('drop-below',!up)};
+      b.ondragleave=()=>b.classList.remove('drop-above','drop-below');
+      // dropped above level i: it goes just over it (index i+1); below: just under it (index i)
+      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();const from=dragLv;let to=i+(above(e)?1:0);if(from<to)to--;dragLv=null;lvbarKey='';moveLevel(from,to)};
     }
-    lv.append(b);
-  });
-  s.append(lv);
-  if(edit&&S.levels.length>1) s.append(el('small',orderChanged()?'Level order changed (unsaved). Undo puts it back.':'Drag a level to change the order.','mute'));
+    list.append(b);
+  }
+  if(n>4) bar.append(up,list,down); else bar.append(list);
+  if(changed){const p=el('div','Order changed','lvnote');p.title='Unsaved: Save keeps it, Undo puts it back.';bar.append(p)}
+  // same level as last time: keep the scroll; another level: bring it into view
+  const cur=list.querySelector('[aria-pressed="true"]');
+  if(lvbarAt&&lvbarAt.cur===S.cur) list.scrollTop=lvbarAt.top;
+  else if(cur) list.scrollTop=Math.max(0,cur.offsetTop-list.offsetTop-list.clientHeight/2+cur.offsetHeight/2);
+  lvbarAt={cur:S.cur,top:list.scrollTop}; ends();
+  if(had){const k=bar.querySelector(`[data-k="${CSS.escape(had)}"]`)||cur; if(k) k.focus()}
 }
 function robotsSection(a){
   const rs=section(a,'robots',`Robots (${S.robots.length})`,'robot');
@@ -923,8 +996,12 @@ function robotsSection(a){
     const li=el('li'); li.append(b); ul.append(li);
   }
   rs.append(ul);
+  // always there, like Add obstacle: add another robot without going to the top bar
+  const add=ibtn('robot','Add robot','Click, then click on the map'); add.setAttribute('aria-pressed',String(!!S.placing)); add.onclick=()=>startPlacing('robot');
   if(S.robot) robotDetail(rs,S.robot);
   else rs.append(el('p','Select a robot to give it a job, drive it, or change its settings.','mute'));
+  rs.append(add);
+
 }
 // The selected robot: what it is doing, buttons for it, then tabs (Job, Drive, Settings, Faults).
 function robotDetail(a,r){
@@ -950,8 +1027,8 @@ function robotDetail(a,r){
   }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
-  const TABS=[['job','pin','Job'],['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];
-  if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='job';
+  const TABS=[['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];   // its job: the Assign job panel
+  if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='drive';
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
     const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
@@ -962,7 +1039,7 @@ function robotDetail(a,r){
   box.append(tabs);
   const body=el('div'); box.append(body);
   if(r.state==='Offline'&&S.rtab!=='settings') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
-  else if(S.rtab==='job') taskPanel(body,r); else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
+  else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
   a.append(box);
 }
 // Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
@@ -981,7 +1058,7 @@ function actionsRow(box,r){
   if(row.children.length) box.append(row);
 }
 function stepText(st){return st.type==='drive'?`Drive on ${S.levels[st.lv].name}: ${st.path.length} nodes`:`Lift ${st.lift!=null?liftName(st.lift)+' ':''}at ${st.at}: ${S.levels[st.from].name} → ${S.levels[st.to].name}`}
-// Job tab: the job it is on (with its route), or a form to give it one.
+// Assign job panel, for the chosen robot: the job it is on (with its route), or a form to give it one.
 function taskPanel(rs,r){
   const t=taskOf(r);
   if(t){
@@ -1129,13 +1206,31 @@ function obstaclesSection(a){
   }else os.append(el('p',S.obstacles.length?`None on ${short(L.name)}.`:'No obstacles yet.','mute'));
   const b=ibtn('obstacle','Add obstacle','Click, then click on the map'); b.onclick=()=>startPlacing('obstacle'); os.append(b);
 }
-function viewSection(a){
-  const L=lvl(), s=section(a,'show','View','eye');
+// View: what the map shows. A button in the top bar (left of Open map) opens these options.
+function viewMenu(){
+  const m=$('#viewmenu'), L=lvl(); m.textContent='';
+  if(!L){closeView();return}
+  const h=el('h3'); h.innerHTML=svg('eye',13)+'<span>Show on the map</span>'; m.append(h);
   for(const [k,t] of [['wp','Waypoints'],['labels','Place names'],...(S.mode==='test'?[['sensors','Robot sensor ranges']]:[]),...(L.overlay?[['plan','Floor plan']]:[])]){
     const lab=el('label',null,'opt'), c=el('input'); c.type='checkbox'; c.checked=S[k];
-    c.onchange=()=>{S[k]=c.checked;draw()}; lab.append(c,el('span',t)); s.append(lab);
+    c.onchange=()=>{S[k]=c.checked;draw()}; lab.append(c,el('span',t)); m.append(lab);
   }
 }
+function openView(){
+  const m=$('#viewmenu'), b=$('#viewbtn'), r=b.getBoundingClientRect();
+  viewMenu(); if(!lvl()) return;
+  m.style.top=(r.bottom+6)+'px'; m.style.right=Math.max(8,innerWidth-r.right)+'px';
+  m.hidden=false; b.setAttribute('aria-expanded','true');
+  const c=m.querySelector('input'); if(c) c.focus();
+}
+function closeView(focus){
+  const m=$('#viewmenu'); if(m.hidden) return;
+  m.hidden=true; $('#viewbtn').setAttribute('aria-expanded','false'); if(focus) $('#viewbtn').focus();
+}
+$('#viewbtn').onclick=e=>{e.stopPropagation();$('#viewmenu').hidden?openView():closeView()};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#viewmenu,#viewbtn')) closeView()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#viewmenu').hidden){e.stopPropagation();closeView(true)}},true);
+addEventListener('resize',()=>closeView());
 function poisSection(a){
   const L=lvl(), s=section(a,'pois',`Places (${L.pois.length})`,'pin');
   const f=el('input'); f.type='search'; f.placeholder='Find a place'; f.value=S.filter; f.setAttribute('aria-label','Find a place');
@@ -1192,24 +1287,60 @@ function editUI(root){
   routeUI(root);
 }
 
-// ---------- right panel: jobs ----------
+// ---------- right panel: assign a job ----------
+function assignUI(){
+  const a=$('#assign'); a.textContent='';
+  const head=el('div',null,'jhead'), h=el('h2'); h.innerHTML=svg('pin')+'<span>Assign job</span>'; head.append(h); a.append(head);
+  if(!S.levels.length){a.append(el('p','Open a map first.','mute'));return}
+  if(S.mode==='edit'){
+    const b=ibtn('test','Back to Test','Switch to Test mode'); b.onclick=()=>setMode('test');
+    a.append(el('p','Jobs are given in Test mode.','mute'),b); return;
+  }
+  if(!S.robots.length){
+    const e=el('div',null,'emptybox'); e.innerHTML=svg('robot',34)+'<p>No robots yet.</p>';
+    const b=ibtn('robot','Add robot','Click, then click on the map','primary'); b.onclick=()=>startPlacing('robot');
+    e.append(b); a.append(e); return;
+  }
+  // which robot (the one selected in the left panel or on the map)
+  if(!S.robot&&S.robots.length===1) S.robot=S.robots[0];   // only one: that one
+  const lab=el('label',null,'field'), sel=el('select');
+  if(!S.robot) sel.append(new Option('Choose a robot…',''));
+  for(const x of S.robots) sel.append(new Option(x.name,x.robotID));
+  sel.value=S.robot?S.robot.robotID:'';
+  sel.onchange=()=>{S.robot=S.robots.find(x=>x.robotID===sel.value)||null;if(S.robot)focusRobot(S.robot);side();draw()};
+  lab.append(el('span','Robot'),sel); a.append(lab);
+  const r=S.robot;
+  if(!r){a.append(el('p','Choose a robot here, in the left panel or on the map.','mute'));return}
+  const st=el('div',null,'row'); st.append(statePill(r),el('span',short(r.level),'mute')); a.append(st);
+  if(r.state==='Offline'){a.append(el('p','Offline: its battery is empty. Carry it to a charging place first (left panel).','msg'));return}
+  const body=el('div'); body.style.marginTop='8px'; a.append(body);
+  taskPanel(body,r);
+}
+
+// ---------- left panel, bottom: job history ----------
 function jobsUI(){
-  const a=$('#jobs'); a.textContent='';
-  const active=S.tasks.filter(t=>ACTIVE.has(t.status)), head=el('div',null,'jhead'), h=el('h2');
-  h.innerHTML=svg('jobs')+'<span>Jobs</span>'; head.append(h);
+  const a=$('#history'); a.textContent='';
+  const open=store('history')!=='closed';
+  const active=S.tasks.filter(t=>ACTIVE.has(t.status)), head=el('div',null,'jhead'), tg=el('button',null,'htoggle');
+  tg.innerHTML=svg('jobs')+'<span>Job history</span>'+svg(open?'chevd':'chevu',14);
+  tg.setAttribute('aria-expanded',String(open)); tg.title=open?'Hide the job history':'Show the job history';
+  tg.onclick=()=>{store('history',open?'closed':'open');jobsUI()};
+  head.append(tg);
   const seg=el('div',null,'seg small'); seg.setAttribute('role','tablist');
   for(const [k,label,n] of [['active','Active',active.length],['all','All',S.tasks.length]]){
     const b=el('button',`${label} ${n}`); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.jobFilter===k));
     b.onclick=()=>{S.jobFilter=k;store('jobs.filter',k);jobsUI()}; seg.append(b);
   }
   head.append(seg); a.append(head);
+  if(!open) return;
+  const body=el('div',null,'hbody'); a.append(body);
   const list=[...S.tasks].reverse().filter(t=>S.jobFilter==='all'||ACTIVE.has(t.status));
   if(!list.length){
     const e=el('div',null,'emptybox');
-    e.innerHTML=svg('jobs',34)+`<p>${S.tasks.length?'No active jobs.':'No jobs yet.'}</p><p>Select a robot, open its <b>Job</b> tab, choose a destination and press <b>Start job</b>.</p>`;
-    a.append(e); return;
+    e.innerHTML=`<p>${S.tasks.length?'No active jobs.':'No jobs yet.'}</p><p>Choose a robot and a destination in <b>Assign job</b> (right) and press <b>Start job</b>.</p>`;
+    body.append(e); return;
   }
-  for(const t of list) a.append(jobCard(t));
+  for(const t of list) body.append(jobCard(t));
 }
 function jobCard(t){
   const r=S.robots.find(x=>x.robotID===t.robotID), color=TASK_COLOR[t.status]||'#64748b';
@@ -1233,9 +1364,14 @@ function jobCard(t){
     else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is (robot:stop)','',()=>pauseRobot(r));
     add('x','Cancel','End the job (task:cancel)','',()=>cancelTask(r,t));
     c.append(act);
+  } else if(t.status==='Queued'){
+    // a job that has not started (e.g. a script assigned it and robot:navigate found no route): it can be cancelled here
+    const act=el('div',null,'jact'), b=ibtn('x','Cancel','End this job (task:cancel); it keeps the reason it could not start');
+    b.onclick=e=>{e.stopPropagation();cancelTask(r,t);side();draw()}; act.append(b); c.append(act);
   }
   c.title=t.endedAt?`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`:'';
-  c.onclick=()=>{if(!r)return;S.robot=r;S.rtab='job';focusRobot(r);side();draw()};
+  // only a job still going (Queued, Running, Waiting) takes you to its robot; a finished one is just a record
+  if(r&&ACTIVE.has(t.status)){c.classList.add('open');c.onclick=()=>{S.robot=r;focusRobot(r);side();draw()}}
   return c;
 }
 
@@ -1245,13 +1381,14 @@ function side(){
   cv.style.cursor=S.placing||S.placingObs||S.picking||(edit&&S.tool!=='move')?'crosshair':'';
   updateHeader(); banner();
   if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();saveState();return}
+  levelBar();
+  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();saveState();return}
   msgUI(a);
-  levelsSection(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
-  viewSection(a);
+  if(!$('#viewmenu').hidden) viewMenu();
   poisSection(a);
   jobsUI();
+  assignUI();
   saveState();
 }
 

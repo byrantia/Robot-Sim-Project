@@ -23,10 +23,10 @@
   };
   // Live updates rebuild the side panel, but not while you are typing in one of its boxes (or in the bar over the
   // map): that would take you out of the box after every key. The rebuild then waits until you leave the box.
-  const typing = () => sliding || (document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]):not([type=range]), #side select, #side textarea, #banner input'));
+  const typing = () => sliding || (document.activeElement && document.activeElement.closest('#side input:not([type=checkbox]):not([type=color]):not([type=range]), #side select, #side textarea, #banner input, #assign select, #assign input'));
   let stale = false;
   const refresh = () => { if (typing()) stale = true; else { stale = false; side(); } };
-  for (const box of ['#side', '#banner']) $(box).addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) refresh(); }, 0));
+  for (const box of ['#side', '#banner', '#assign']) $(box).addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) refresh(); }, 0));
   const fail = (r, res) => { S.msg = `${r ? r.name + ': ' : ''}${res.failureMessage} [${res.failureCode}]`; refresh(); draw(); };
 
   // The server plans the route. Its steps name levels and node ids; the page draws with level indexes and its own nodes.
@@ -80,7 +80,8 @@
     const job = await call('task:assign', { robotID: r.robotID, destination: node.poi || node.id, level: levelName, lift: lift || undefined });
     if (!job.success) return fail(r, job);
     const res = await call('robot:navigate', { robotID: r.robotID, taskID: job.data.taskID });
-    if (!res.success) { call('task:cancel', { taskID: job.data.taskID }); return fail(r, res); }
+    // could not start it (no route, busy ...): cancel the job, keeping the real reason on it
+    if (!res.success) { call('task:cancel', { taskID: job.data.taskID, reason: res.failureMessage, failureCode: res.failureCode || undefined }); return fail(r, res); }
     let t = S.tasks.find((x) => x.taskID === res.data.taskID);
     if (!t) { t = taskFrom(res.data); S.tasks.push(t); }
     side(); draw();
@@ -90,7 +91,11 @@
   // Stop is a pause (robot:stop) until Resume (robot:start); Cancel task is task:cancel. The server holds the robot meanwhile.
   pauseRobot = function (r) { call('robot:stop', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
   resumeRobot = function (r) { call('robot:start', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
-  cancelTask = function (r, t) { call('task:cancel', { taskID: t.taskID }).then((res) => { if (!res.success) fail(r, res); }); };
+  // A Queued job with a note (why robot:navigate could not start it, e.g. no route) keeps that reason when cancelled.
+  cancelTask = function (r, t) {
+    const why = t.status === 'Queued' && t.note ? { reason: t.note, failureCode: /no route/i.test(t.note) ? 2003 : undefined } : {};
+    call('task:cancel', { taskID: t.taskID, ...why }).then((res) => { if (!res.success) fail(r, res); });
+  };
 
   // Adding a robot on the map also creates it on the server, which assigns the real ID.
   const _add = addRobot;
