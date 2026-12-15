@@ -31,7 +31,9 @@ A bar over the map always says what a click on the map will do.
    **Faults**. **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
    turn 90°, and the middle button stops the move. **E-stop** is at its top left. The pad only works while **Teleop**
    (top right) is ON; then the keyboard drives the selected robot too: hold ↑ / ↓ to drive, ← / → to turn, and let go
-   to stop. With Teleop OFF only E-stop (and stopping a move already going) work.
+   to stop. Teleop is a server setting for every robot and every client (see [Teleop](#teleop)): with it OFF, every
+   `robot:move` is refused, stop included, and switching it OFF stops every manual move at once. E-stop, Pause /
+   Resume and jobs work either way.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
 7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
@@ -54,6 +56,7 @@ A bar over the map always says what a click on the map will do.
 | 1002 / 1003 | Robot / task not found |
 | 1004 | Robot not in the right state (for example it already has a job) |
 | 1006 | Event is in the draft but not built yet |
+| 1008 | Teleop is OFF: `robot:move` is refused |
 | 2002 | Destination is not a point of interest or node on the nav graph |
 | 2003 | No route to the destination |
 | 2004 | No nav graph imported yet |
@@ -82,6 +85,21 @@ These codes are placeholders (`src/protocol.js`).
   `*_edited.json` (the dashboard's Save).
 - Each job has `createdAt` (task:assign), `startedAt` (robot:navigate) and `endedAt`: when it was Completed or Failed
   (cancelled, emergency stop). The Tasks list shows the end time; hover over a job for the full date and how long it took.
+
+## Teleop
+Manual driving (`robot:move`) is allowed only while Teleop is ON. It is one setting on the server, for every robot and
+every client, and it starts OFF when the server starts (`sim:reset` and loading a map leave it as it is).
+- `teleop:get` gives `{ enabled }`. `teleop:set { enabled: true | false }` changes it and replies `{ enabled }`; anything
+  but true or false fails with 1001. Every client gets `teleop:update { enabled }` when it changes (setting the value it
+  already has sends nothing), and once when it connects.
+- While it is OFF, every `robot:move` (forward, backward, rotate and stop, for any robot) is refused with
+  `{ success: false, failureCode: 1008, failureMessage: "Teleop is OFF. robot:move commands are disabled." }`.
+- Switching it OFF ends every manual move on every robot at once, a paused one too: the robot stays where it is, Idle
+  (or Charging). Switching it ON again does not resume them, and neither does `robot:start`.
+- It does not affect jobs (`task:assign`, `robot:navigate`, `robot:goto`), `robot:stop` / `robot:start` on a job, or
+  `robot:emergency-stop`.
+- The dashboard's Teleop button sends `teleop:set` and shows what the server says. `node test-robot-move.js` checks a
+  running server (`SIM_URL`, default `http://localhost:3000`) from outside.
 
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past

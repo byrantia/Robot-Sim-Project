@@ -55,7 +55,9 @@ const handlers = {
   'robot:position': (p) => engine.robotPosition(p),
   'robot:path': (p) => engine.robotPath(p),
   'robot:localize': (p) => engine.localize(p),
-  'robot:move': (p) => engine.moveRobot(p),
+  'robot:move': (p) => engine.moveRobot(p),         // refused (1008) while Teleop is OFF
+  'teleop:get': () => engine.getTeleop(),             // { enabled }
+  'teleop:set': (p) => engine.setTeleop(p),           // { enabled: true | false }; OFF ends every manual move
   'robot:stop': (p) => engine.stopRobot(p),
   'robot:fault': (p) => engine.setFault(p),          // { robotID, type: motor | wheel, severity: 0-100 }: slower; 100 = cannot move
   'task:cancel': (p) => engine.cancelTask(p),
@@ -82,12 +84,13 @@ for (const ev of ['robot:pause', 'robot:return-to-dock',
   handlers[ev] = () => fail(CODES.NOT_IMPLEMENTED, `${ev} is not implemented yet.`);
 
 // Thin adapter: engine events -> Socket.IO broadcasts
-for (const ev of ['robot:update', 'task:update', 'task:removed', 'robots:snapshot', 'obstacles:snapshot', 'collision:event', 'map:loaded', 'sim:state']) engine.on(ev, (d) => io.emit(ev, d));
+for (const ev of ['robot:update', 'task:update', 'task:removed', 'robots:snapshot', 'obstacles:snapshot', 'collision:event', 'map:loaded', 'sim:state', 'teleop:update']) engine.on(ev, (d) => io.emit(ev, d));
 
 io.on('connection', (socket) => {
   log.clients(io.engine.clientsCount, true);
   socket.on('disconnect', () => log.clients(io.engine.clientsCount, false));
   socket.emit('sim:state', sim.state);
+  socket.emit('teleop:update', engine.getTeleop().data);
   socket.emit('robots:snapshot', engine.snapshot());
   socket.emit('obstacles:snapshot', engine.obstacleList());
   for (const t of engine.taskList()) socket.emit('task:update', t);

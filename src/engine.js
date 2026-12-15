@@ -40,6 +40,7 @@ class Engine extends EventEmitter {
     this.robotSeq = 0; this.taskSeq = 0;
     this.traffic = new TrafficManager(); this.trafficSeq = 0;   // multi-robot path reservations (see traffic.js)
     this.broken = new Map();   // robotID -> { state, status }: a fault stops it (Error); what it was doing before
+    this.teleop = false;       // Teleop (simulator-wide): robot:move is accepted only while it is ON. Starts OFF.
   }
   snapshot() { return [...this.robots.values()].map(clone); }
   taskList() { return [...this.tasks.values()].map(clone); }
@@ -832,7 +833,21 @@ class Engine extends EventEmitter {
   // It drives at the robot's speed and turns at TURN_RATE over the following ticks (state Moving), then goes Idle.
   // It is not a task: a robot on a task, or in Error, cannot take one. A drive stops STOP_GAP short of an obstacle,
   // and short of a wall on the floor plan; the command then ends early with a collision:event (response stop).
+  // Teleop (teleop:get / teleop:set { enabled }): manual driving with robot:move, for every robot. sim:reset and a new
+  // map leave it as it is. Switching it OFF ends every manual move (a paused one too) the normal way (_endMove), so
+  // the robot rests where it is; robots on a task are not touched. Emits teleop:update when the value changes.
+  getTeleop() { return ok({ enabled: this.teleop }); }
+  setTeleop(p) {
+    if (typeof p.enabled !== 'boolean') return fail(C.INVALID, 'enabled must be true or false.');
+    if (p.enabled === this.teleop) return ok({ enabled: this.teleop });
+    this.teleop = p.enabled;
+    if (!this.teleop) for (const r of this.robots.values()) if (r.activeMove && !r.activeTask) this._endMove(r);
+    this.emit('teleop:update', { enabled: this.teleop });
+    return ok({ enabled: this.teleop });
+  }
   moveRobot(p) {
+    // checked first, so every robot:move while Teleop is OFF (stop and an unknown robot too) gets the same answer
+    if (!this.teleop) return fail(C.TELEOP_OFF, 'Teleop is OFF. robot:move commands are disabled.');
     const [r, e] = this._find(p); if (e) return e;
     const cmd = p.command;
     if (!['forward', 'backward', 'rotate', 'stop'].includes(cmd)) return fail(C.INVALID, 'command must be forward, backward, rotate or stop.');

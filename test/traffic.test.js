@@ -1,5 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { Engine } = require('../src/engine');
+const { teleopOn } = require('./helpers');   // Teleop ON: these tests drive robots with robot:move
 const { parseNavGraph } = require('../src/navgraph');
 const { TrafficManager, SAFE_DIST, corridorMap } = require('../src/traffic');
 const { ROBOT_RADIUS, LIFT_SECONDS } = require('../src/simulation');
@@ -12,7 +13,7 @@ const CROSS = { graphs: {
   L2: { P: { pose: { x: 0, y: 0 }, branches: ['Q'] }, Q: { pose: { x: 0, y: 5 }, locationName: 'Ward', branches: ['P'] } } },
   liftConfig: { lifts: [{ id: 'K', details: [{ mapName: 'L1', liftPoint: 'W' }, { mapName: 'L2', liftPoint: 'P' }] }] } };
 const setup = () => {
-  const e = new Engine(); e.setNav(parseNavGraph(CROSS));
+  const e = teleopOn(new Engine()); e.setNav(parseNavGraph(CROSS));
   const events = []; e.on('collision:event', (ev) => events.push(ev));
   return { e, events };
 };
@@ -141,7 +142,7 @@ test('corridorMap: links too narrow to pass, joined through two-link nodes, make
 });
 
 test('narrow corridor: a robot coming the other way waits outside it until the one in it is out (no face-off inside)', () => {
-  const e = new Engine(), nav = parseNavGraph(CORRIDOR); nav.occupancy.L1 = corridorFloor; e.setNav(nav);
+  const e = teleopOn(new Engine()), nav = parseNavGraph(CORRIDOR); nav.occupancy.L1 = corridorFloor; e.setNav(nav);
   const events = []; e.on('collision:event', (ev) => events.push(ev));
   const a = place(e, -10, 0, 0), b = place(e, 9, -4, 120);
   send(e, a, 'NE'); send(e, b, 'NW');
@@ -275,7 +276,7 @@ const LINE = { graphs: { L1: { A: { pose: { x: -10, y: 0 }, locationName: 'West'
   B: { pose: { x: 0, y: 0 }, branches: ['A', 'C'] }, C: { pose: { x: 10, y: 0 }, locationName: 'East', branches: ['B'] } } } };
 
 test('both Stuck head-on with no way to give way: drag one out of the way by hand; the other resumes, both arrive', () => {
-  const e = new Engine(), nav = parseNavGraph(LINE); nav.occupancy.L1 = { free: () => false }; e.setNav(nav);
+  const e = teleopOn(new Engine()), nav = parseNavGraph(LINE); nav.occupancy.L1 = { free: () => false }; e.setNav(nav);
   const events = []; e.on('collision:event', (ev) => events.push(ev));
   const a = place(e, -10, 0, 0), b = place(e, 10, 0, 180);
   send(e, a, 'East'); send(e, b, 'West');

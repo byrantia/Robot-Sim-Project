@@ -1,11 +1,11 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { Engine } = require('../src/engine');
 const { parseNavGraph } = require('../src/navgraph');
-const { go } = require('./helpers');   // task:assign + robot:navigate
+const { go, teleopOn } = require('./helpers');   // task:assign + robot:navigate
 
 // L1: A(0,0) - B(10,0) "End"; a lift X from B to L2's E(0,0) - F(0,5) "Ward"
 const setup = () => {
-  const e = new Engine();
+  const e = teleopOn(new Engine());
   e.setNav(parseNavGraph({ graphs: {
     L1: { A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 10, y: 0 }, locationName: 'End', branches: [] } },
     L2: { E: { pose: { x: 0, y: 0 }, branches: ['F'] }, F: { pose: { x: 0, y: 5 }, locationName: 'Ward', branches: [] } } },

@@ -49,7 +49,10 @@
     refresh(); draw();
   };
 
-  socket.on('connect', () => { net = 'connected'; note(); });
+  socket.on('connect', () => {
+    net = 'connected'; note();
+    call('teleop:get').then((res) => { if (res.success) teleop(res.data.enabled); });   // re-sync after a reconnect too
+  });
   socket.on('disconnect', () => { net = 'offline'; note(); });
   socket.on('robots:snapshot', sync);
   // The server owns state, position and route (live while robots move); the page keeps its own drawing details.
@@ -131,7 +134,20 @@
   moveRobot = function (r, command, amount) {
     const p = { robotID: r.robotID, command };
     if (command === 'rotate') p.angle = amount; else if (command !== 'stop') p.distance = amount;
-    call('robot:move', p).then((res) => { if (!res.success) fail(r, res); });
+    call('robot:move', p).then((res) => { if (!res.success && res.failureCode !== 1008) fail(r, res); });
+  };
+  // Teleop is the server's (teleop:get / teleop:set / teleop:update): S.teleop changes only from what it says, so the
+  // page never shows Teleop ON when the server has it OFF. Switching OFF sends no robot:move stop: the server ends
+  // every manual move itself; a key still held is just forgotten.
+  const teleop = (on) => {
+    on = on === true;
+    if (!on) teleDrop();
+    if (S.teleop === on) return;
+    S.teleop = on; refresh(); draw();
+  };
+  socket.on('teleop:update', (d) => teleop(d && d.enabled));
+  setTeleop = function (on) {
+    call('teleop:set', { enabled: !!on }).then((res) => { if (res.success) teleop(res.data.enabled); else fail(null, res); });
   };
   // Settings changed in the panel go to the server (robot:configure).
   robotChanged = function (r, fields) {

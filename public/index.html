@@ -1131,7 +1131,7 @@ function moveUI(rs,r){
   if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));return}
   const m=r.activeMove, top=el('div',null,'dtop');
   const es=ibtn('estop','E-stop','Stop at once; the robot goes to Error until cleared (robot:emergency-stop)','danger');
-  es.onclick=()=>{teleStop();stopRobot(r);side();draw()};
+  es.onclick=()=>{teleDrop();stopRobot(r);side();draw()};
   const tp=ibtn('keys',S.teleop?'Teleop ON':'Teleop OFF',S.teleop?'The arrow keys drive the selected robot. Click to turn off.':'Drive the selected robot with the arrow keys',S.teleop?'primary':'');
   tp.setAttribute('aria-pressed',String(S.teleop)); tp.onclick=()=>setTeleop(!S.teleop);
   top.append(es,tp); rs.append(top);
@@ -1143,8 +1143,8 @@ function moveUI(rs,r){
   };
   key('up',`Forward ${DRIVE_STEP} m (or hold ↑)`,1,2,()=>moveRobot(r,'forward',DRIVE_STEP));
   key('rotl',`Turn left ${DRIVE_TURN}° (or hold ←)`,2,1,()=>moveRobot(r,'rotate',DRIVE_TURN));
-  const st=key('stop','Stop the move',2,2,()=>{teleStop();moveRobot(r,'stop',0)},'mid');
-  st.disabled=!m; st.title='Stop the move';   // stopping a move already going always works
+  const st=key('stop','Stop the move',2,2,()=>{teleDrop();moveRobot(r,'stop',0)},'mid');
+  st.disabled=!on||!m;
   key('rotr',`Turn right ${DRIVE_TURN}° (or hold →)`,2,3,()=>moveRobot(r,'rotate',-DRIVE_TURN));
   key('down',`Backward ${DRIVE_STEP} m (or hold ↓)`,3,2,()=>moveRobot(r,'backward',DRIVE_STEP));
   rs.append(pad);
@@ -1170,8 +1170,12 @@ function levelField(rs,r){
 // Typing in a field is left alone.
 const TELEOP_KEYS={ArrowUp:['forward',50],ArrowDown:['backward',50],ArrowLeft:['rotate',720],ArrowRight:['rotate',-720]};
 let teleHeld=null;   // { key, r }: the key held down and the robot it drives
-function setTeleop(on){S.teleop=on;if(!on)teleStop();side();draw()}
-function teleStop(){if(teleHeld){moveRobot(teleHeld.r,'stop',0);teleHeld=null}}
+// The toggle. With a server (api.js) it sends teleop:set instead, and S.teleop follows the server's answer; switching
+// OFF never sends robot:move stop (it would be refused: the server ends the moves itself).
+function setTeleop(on){S.teleop=on;if(!on)teleDrop();side();draw()}
+function teleDrop(){teleHeld=null}   // forget the held key, sending nothing
+// key released (or the window lost focus): stop the move it started, but only while Teleop is ON
+function teleStop(){const h=teleHeld;teleHeld=null;if(h&&S.teleop)moveRobot(h.r,'stop',0)}
 document.addEventListener('keydown',e=>{
   if(!S.teleop||S.mode!=='test'||!S.robot||!TELEOP_KEYS[e.key]) return;
   if(e.target.closest&&e.target.closest('input,select,textarea')) return;

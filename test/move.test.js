@@ -1,11 +1,11 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { Engine } = require('../src/engine');
 const { parseNavGraph } = require('../src/navgraph');
-const { go } = require('./helpers');   // task:assign + robot:navigate
+const { go, teleopOn } = require('./helpers');   // task:assign + robot:navigate
 
 // L1: A(0,0) - B(10,0) "End"
 const setup = (floor) => {
-  const e = new Engine(), nav = parseNavGraph({ graphs: { L1: { A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 10, y: 0 }, locationName: 'End', branches: [] } } } });
+  const e = teleopOn(new Engine()), nav = parseNavGraph({ graphs: { L1: { A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 10, y: 0 }, locationName: 'End', branches: [] } } } });
   if (floor) nav.occupancy.L1 = floor;
   e.setNav(nav);
   const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 } }).data.robotID;
