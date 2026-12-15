@@ -109,6 +109,7 @@
       if (res.success) {
         r.robotID = res.data.robotID; r.state = res.data.state; r.position = res.data.position;   // the server sets z from the level
         S.robots = S.robots.filter((o, i, a) => a.findIndex((p) => p.robotID === o.robotID) === i);
+        showRobot(S.robots.find((o) => o.robotID === r.robotID) || r);   // the robot you added is the one shown, card open
         side(); draw();
       } else { S.robots = S.robots.filter((o) => o !== r); if (S.robot === r) S.robot = null; fail(null, res); }
     });

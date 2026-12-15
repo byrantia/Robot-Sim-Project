@@ -27,13 +27,15 @@ A bar over the map always says what a click on the map will do.
    could not start has Cancel, and keeps the reason. Filter Active or All; the arrow next to the title folds it away.
    A job that fails to start shows the real reason (for example "No route for robot_1 to …").
 5. Click a robot's card in the left panel (the arrow on it) to open or close its details, right under the card.
-   They have **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive**, **Settings** and
-   **Faults**. **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
+   They have **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive** and **Faults**.
+   **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
    turn 90°, and the middle button stops the move. **E-stop** is at its top left. The pad only works while **Teleop**
    (top right) is ON; then the keyboard drives the selected robot too: hold ↑ / ↓ to drive, ← / → to turn, and let go
    to stop. Teleop is a server setting for every robot and every client (see [Teleop](#teleop)): with it OFF, every
    `robot:move` is refused, stop included, and switching it OFF stops every manual move at once. E-stop, Pause /
-   Resume and jobs work either way.
+   Resume and jobs work either way. **Hardware settings** (bottom of Drive) opens the robot's settings (name, speed,
+   sensor range, max detour, heading, path colour, battery) in a panel beside the robot on the map, on whichever side
+   has room; X, Esc or a click elsewhere closes it.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
 7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
@@ -183,12 +185,12 @@ no further than that.
 - Every robot has a battery, **100 %** when it is created. **Runs for** is how long a full battery lasts (8 h unless
   you change it). On the page it has four boxes, days, hours, minutes and seconds: scroll the mouse wheel over a box
   (or use the arrow keys, or type a number) to change it, and the line below says how long the battery lasts. It is in
-  the bar over the map when you add a robot, and in the robot's **Settings** tab (sent when you stop scrolling). Over
+  the bar over the map when you add a robot, and in the robot's **Hardware settings** (sent when you stop scrolling). Over
   the API it is `runtime` in `robot:create` / `robot:configure`: seconds, or text such as `1 day`, `1h 30m` or
   `5 mins`.
 - The battery drains steadily over that time while the simulation runs, whatever the robot is doing, except while it
   is Charging. The robot list, the robot's card (with the time left) and a small bar under each robot on the map show
-  it. For testing, the **Battery** slider in Settings (`battery` in `robot:configure`) sets it directly.
+  it. For testing, the **Battery** slider in Hardware settings (`battery` in `robot:configure`) sets it directly.
 - **At 0 %** the robot is **Offline**. It stops where it is, its job ends as Failed (3007, "the battery ran out"), and
   it takes no commands: `robot:navigate`, `robot:move`, `robot:start`, `robot:stop`, `robot:emergency-stop` and
   `robot:fault` are refused. Other robots treat it as parked and go round it.

@@ -74,6 +74,16 @@ details.sec:not([open])>summary::after{content:'+'}
 .dinfo .read{border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums;white-space:nowrap}
 .menu{position:fixed;z-index:20;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px}
 .menu[hidden]{display:none}
+/* Hardware settings callout (Drive tab): floats over the map beside the robot, its arrow pointing at it */
+.callout{position:fixed;z-index:15;width:300px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.callout[hidden]{display:none}
+.callout .chead{display:flex;align-items:center;gap:8px;padding:8px 8px 6px 14px;border-bottom:1px solid var(--line);font-weight:600}
+.callout .chead .mute{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.callout .chead button{margin-left:auto;padding:4px}
+.callout .cbody{overflow:auto;min-height:0;padding:6px 14px 12px}
+.callout .carrow{position:absolute;width:12px;height:12px;background:var(--panel);border:1px solid var(--line);transform:rotate(45deg)}
+.callout.at-right .carrow{left:-7px;border-top-color:transparent;border-right-color:transparent}
+.callout.at-left .carrow{right:-7px;border-bottom-color:transparent;border-left-color:transparent}
 .menu h3{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
 .menu .opt{cursor:pointer;margin:6px 0}
 .places{list-style:none;margin:6px 0 0;padding:0;max-height:240px;overflow:auto}
@@ -219,6 +229,7 @@ canvas.drag{cursor:grabbing}
   <input id="file" type="file" accept=".json,application/json" hidden>
 </header>
 <div id="viewmenu" class="menu" role="group" aria-label="Map view" hidden></div>
+<div id="hwpop" class="callout" role="dialog" aria-label="Hardware settings" hidden></div>
 <main>
   <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
   <div class="stage" id="stage">
@@ -352,7 +363,7 @@ function sx(n){const v=view();return v.ox+n.x*v.s}
 function sy(n){const v=view();return v.oy-n.y*v.s}
 
 function draw(){
-  updateBars();
+  updateBars(); hwPlace();
   const dpr=window.devicePixelRatio||1;
   cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
@@ -554,7 +565,7 @@ cv.addEventListener('pointerup',e=>{
     if(S.placing&&L){ if(t) addRobot(t.x,t.y); else addRobot((px-v.ox)/v.s,(v.oy-py)/v.s); }
     else if(S.placingObs&&L){ addObstacle((px-v.ox)/v.s,(v.oy-py)/v.s); }
     else if(S.picking){ if(t) assignTask(S.picking,t,L.name,S.taskDraft.lift); }
-    else if(drag.robot) S.robot=drag.robot;
+    else if(drag.robot) showRobot(drag.robot);   // clicked: show its details
     // Delete tool: a node goes with all its links; a link on its own just removes that link.
     else if(S.edit&&S.del&&L){
       const eh=t?null:edgeAt(L,px,py);
@@ -589,6 +600,10 @@ function store(k,v){try{if(v===undefined)return localStorage.getItem('navviewer.
 const SECTIONS=['levels','robots','obstacles','show','howto','level','selected','route','pois'];
 let closed=new Set();
 try{closed=new Set(JSON.parse(store('closed')||'[]'))}catch(e){}
+// Every time the page opens it starts tidy: Robots, Obstacles, Places and Job history collapsed, no robot card open.
+// Opening one stays open while you work; choosing a robot (adding it, clicking it on the map ...) opens its card.
+for(const k of ['robots','obstacles','pois']) closed.add(k);
+store('history','closed');
 function section(a,key,title,icon){
   const d=el('details',null,'sec'), body=el('div',null,'sec-body'), s=el('summary');
   s.innerHTML=(icon?svg(icon,14):'')+`<span>${esc(title)}</span>`;
@@ -624,6 +639,7 @@ const ICONS={
   estop:'<circle cx="12" cy="12" r="10.5" fill="#facc15" stroke="#a16207" stroke-width="1"/><circle cx="12" cy="12" r="6.5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/><path d="M9.6 9.8a3.4 3.4 0 0 1 3.2-1.6" stroke="#fecaca" stroke-width="1.4"/>',
   left:'<path d="M19 12H5M11 6l-6 6 6 6"/>', right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
   keys:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/>',
+  callout:'<path d="M4 4.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8.5L7 20.5v-4H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M7.5 9h9M7.5 12.5h6"/>',
   chevl:'<path d="m15 5-7 7 7 7"/>', chevr:'<path d="m9 5 7 7-7 7"/>', chevu:'<path d="m5 15 7-7 7 7"/>', chevd:'<path d="m5 9 7 7 7-7"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
@@ -657,8 +673,10 @@ function setAssign(open){
 }
 $('#panel').onclick=()=>setPanel($('main').classList.contains('noside'));
 $('#rightbtn').onclick=()=>setAssign($('main').classList.contains('noassign'));
-if(store('panel')==='closed') setPanel(false);
-setAssign(store('right')!=='closed');
+// Every time the page opens both panels start hidden, so the map is all there is to see: the top-left button opens the
+// left one, the arrow tab on the map's right edge the Assign job one. Choosing a robot opens the left one (showRobot).
+setPanel(false);
+setAssign(false);
 
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
@@ -995,15 +1013,17 @@ function levelBar(){
   if(had){const k=bar.querySelector(`[data-k="${CSS.escape(had)}"]`)||cur; if(k) k.focus()}
 }
 let foldFor=null;   // the robot S.folded applies to
+// you chose this robot (clicked it on the map, added it): select it and open its card, the Robots section and the left panel
+function showRobot(r){S.robot=foldFor=r;S.folded=false;closed.delete('robots');if($('main').classList.contains('noside'))setPanel(true)}
 function robotsSection(a){
+  // a robot chosen anywhere (here, on the map, in Assign job) opens, with the Robots section; its card's arrow folds it
+  if(S.robot!==foldFor){foldFor=S.robot;S.folded=false;if(S.robot)closed.delete('robots')}
   const rs=section(a,'robots',`Robots (${S.robots.length})`,'robot');
   if(!S.robots.length){
     const e=el('div',null,'emptybox'); e.innerHTML=svg('robot',34)+'<p>No robots yet.</p>';
     const b=ibtn('robot','Add robot','Click, then click on the map','primary'); b.onclick=()=>startPlacing('robot');
     e.append(b); rs.append(e); return;
   }
-  // a robot chosen anywhere (here, on the map, in Assign job) opens; its card's arrow folds it closed again
-  if(S.robot!==foldFor){foldFor=S.robot;S.folded=false}
   const ul=el('ul',null,'rlist');
   for(const r of S.robots){
     const open=r===S.robot&&!S.folded;
@@ -1047,7 +1067,8 @@ function robotDetail(a,r){
   }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
-  const TABS=[['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];   // its job: the Assign job panel
+  // its settings: Hardware settings on the Drive tab (a callout); its job: the Assign job panel. A saved 'settings' tab opens Drive.
+  const TABS=[['drive','move','Drive'],['faults','wrench','Faults']];
   if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='drive';
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
@@ -1059,7 +1080,7 @@ function robotDetail(a,r){
   box.append(tabs);
   const body=el('div'); box.append(body);
   if(r.state==='Offline'&&S.rtab==='faults') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
-  else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
+  else if(S.rtab==='drive') moveUI(body,r); else faultUI(body,r);
   a.append(box);
 }
 // Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
@@ -1127,8 +1148,8 @@ function taskPanel(rs,r){
 // arrow key to drive or turn, let go to stop); with it OFF only E-stop (and ■, to stop a move already going) work.
 const DRIVE_STEP=1, DRIVE_TURN=90;
 function moveUI(rs,r){
-  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);return}
-  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));return}
+  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);hwButton(rs,r);return}
+  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));hwButton(rs,r);return}
   const m=r.activeMove, top=el('div',null,'dtop');
   const es=ibtn('estop','E-stop','Stop at once; the robot goes to Error until cleared (robot:emergency-stop)','danger');
   es.onclick=()=>{teleDrop();stopRobot(r);side();draw()};
@@ -1154,6 +1175,7 @@ function moveUI(rs,r){
   info.append(el('span',now,m?'':'mute'),rd); rs.append(info);
   rs.append(on?el('p',`Teleop on for ${r.name}: click an arrow to drive ${DRIVE_STEP} m or turn ${DRIVE_TURN}°, or hold an arrow key on the keyboard and let go to stop.`,'hint')
     :el('p','Teleop is off: turn it on to drive.','mute'));
+  hwButton(rs,r);
 }
 // Level dropdown (Drive tab): carry the robot to another level by hand. It is put on the node there nearest where it
 // is, and the map follows it. Not while it is moving (finish or stop the move first).
@@ -1186,7 +1208,7 @@ document.addEventListener('keydown',e=>{
 },true);
 document.addEventListener('keyup',e=>{if(teleHeld&&e.key===teleHeld.key){e.preventDefault();teleStop();side();draw()}},true);
 addEventListener('blur',()=>teleStop());
-// Settings tab
+// Robot settings: shown in the Hardware settings callout on the Drive tab (hwSync)
 let runtimeTimer=null;
 function settingsUI(rs,r){
   field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
@@ -1206,6 +1228,74 @@ function settingsUI(rs,r){
   rs.append(lasts);
   rs.append(el('p',taskOf(r)?'On a job: while it is Waiting, Stuck or Paused you can drag it on the map, out of the way. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
 }
+// Hardware settings callout (Drive tab): the Settings tab's own content (settingsUI) in a floating panel beside the
+// robot, so you can check it without leaving Drive. Its arrow points at the robot on the map (or at the button when
+// the robot is not in view); it opens on whichever side has free map, away from the level bar, zoom buttons and the
+// Assign job panel. X, Escape or a click anywhere else closes it; so does choosing another robot, tab or mode.
+const HW={r:null,side:null};   // r: the robot it is open for; side: 'right' / 'left' of the robot, kept while it fits
+function hwButton(rs,r){
+  const open=HW.r===r, row=el('div',null,'row');
+  const b=ibtn('callout','Hardware settings','',open?'primary':''); b.id='hwbtn';
+  b.setAttribute('aria-haspopup','dialog'); b.setAttribute('aria-controls','hwpop'); hwBtnState(b,open);
+  b.onclick=()=>HW.r===r?hwClose():hwOpen(r);
+  row.append(b); rs.append(row);
+}
+function hwBtnState(b,open){
+  b.classList.toggle('primary',open); b.setAttribute('aria-expanded',String(open));
+  b.title=open?'Close the hardware settings':'Show this robot’s hardware settings beside it, without leaving Drive';
+}
+function hwOpen(r){HW.r=r;HW.side=null;side();const x=$('#hwpop .chead button');if(x)x.focus()}
+// closes in place, without rebuilding the panel, so a click elsewhere in it still lands on what was clicked
+function hwClose(focus){
+  if(!HW.r) return;
+  HW.r=null; $('#hwpop').hidden=true;
+  const b=$('#hwbtn'); if(b){hwBtnState(b,false);if(focus)b.focus()}
+}
+// after every side(): close it if its robot or the Drive tab is gone; otherwise refresh it (not while you are typing
+// in it or the pointer is over it, so a field or the battery picker is never rebuilt under you) and place it
+function hwSync(){
+  const p=$('#hwpop'), r=HW.r;
+  if(r&&(S.robot!==r||!S.robots.includes(r)||!$('#hwbtn'))) HW.r=null;
+  if(!HW.r){p.hidden=true;return}
+  if(p.hidden||!(p.contains(document.activeElement)||p.matches(':hover'))){
+    const old=p.querySelector('.cbody'), top=old?old.scrollTop:0;
+    const head=el('div',null,'chead'), x=ibtn('x','','Close (Esc)'), body=el('div',null,'cbody');
+    head.innerHTML=svg('callout',15)+'<span>Hardware settings</span>'; head.append(el('span',r.name,'mute'),x);
+    x.onclick=()=>hwClose(true);
+    settingsUI(body,r);
+    p.replaceChildren(el('div',null,'carrow'),head,body); body.scrollTop=top;
+  }
+  p.hidden=false; hwPlace();
+}
+// Puts it beside its anchor: right of it if that has room, else left (the side it is on is kept while it still fits,
+// so it does not jump from side to side while the robot drives). Called on every draw() too, so it follows the robot.
+function hwPlace(){
+  const p=$('#hwpop'), r=HW.r, b=$('#hwbtn'); if(!r||p.hidden||!b) return;
+  const st=$('#stage').getBoundingClientRect(), pad=10, gap=12;
+  p.style.maxHeight=Math.max(160,st.height-2*pad)+'px';
+  const w=p.offsetWidth, h=p.offsetHeight;
+  // free map: the stage, less the controls on its right edge (level bar, zoom buttons, the Assign job tab)
+  let right=st.right-pad;
+  for(const q of ['#lvbar','.zoom','#rightbtn']){const e=$(q);if(e&&!e.hidden&&e.offsetParent){const k=e.getBoundingClientRect();if(k.width)right=Math.min(right,k.left-8)}}
+  const left=st.left+pad, L=lvl();
+  let ax,ay,rad=0,onMap=false;
+  if(L&&view()&&r.level===L.name){
+    ax=st.left+sx(r.position); ay=st.top+sy(r.position); rad=Math.max(10,0.3*view().s);
+    onMap=ax>st.left&&ax<right&&ay>st.top&&ay<st.bottom;
+  }
+  if(!onMap){const k=b.getBoundingClientRect();ax=k.right;ay=k.top+k.height/2;rad=0}   // the robot is not in view: point at the button
+  const roomR=right-(ax+rad+gap)-w, roomL=(ax-rad-gap-w)-left;
+  let s=onMap?HW.side:'right';
+  if(onMap&&!(s==='right'?roomR>=0:s==='left'?roomL>=0:false)) s=roomR>=0?'right':roomL>=0?'left':roomR>=roomL?'right':'left';
+  HW.side=s;
+  const x=Math.min(Math.max(s==='right'?ax+rad+gap:ax-rad-gap-w,left),Math.max(left,right-w));
+  const y=Math.min(Math.max(ay-h/2,st.top+pad),Math.max(st.top+pad,st.bottom-pad-h));
+  p.style.left=x+'px'; p.style.top=y+'px';
+  p.classList.toggle('at-right',s==='right'); p.classList.toggle('at-left',s==='left');
+  const a=p.querySelector('.carrow'); if(a) a.style.top=Math.min(Math.max(ay-y-6,12),h-24)+'px';
+}
+document.addEventListener('pointerdown',e=>{if(HW.r&&!e.target.closest('#hwpop,#hwbtn')) hwClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&HW.r){e.stopPropagation();hwClose(true)}},true);
 function liftName(id){const l=((S.levels.root.liftConfig||{}).lifts||[]).find(x=>String(x.id)===String(id));return l&&l.name&&l.name!==String(id)?`${l.name} (${id})`:String(id)}
 // Lift choice when the destination is on another level. Auto takes the nearest lift that goes there.
 function liftField(rs,r){
@@ -1366,7 +1456,7 @@ function assignJob(a){
     e.append(b); a.append(e); return;
   }
   // which robot (the one selected in the left panel or on the map)
-  if(!S.robot&&S.robots.length===1) S.robot=S.robots[0];   // only one: that one
+  if(!S.robot&&S.robots.length===1){S.robot=foldFor=S.robots[0];S.folded=true}   // only one: that one (its card stays folded: you did not pick it)
   const lab=el('label',null,'field'), sel=el('select');
   if(!S.robot) sel.append(new Option('Choose a robot…',''));
   for(const x of S.robots) sel.append(new Option(x.name,x.robotID));
@@ -1448,12 +1538,13 @@ function side(){
   updateHeader(); banner();
   if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
   levelBar();
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();saveState();return}
+  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();hwSync();saveState();return}
   msgUI(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
   if(!$('#viewmenu').hidden) viewMenu();
   jobsUI();
   assignUI();
+  hwSync();
   saveState();
 }
 
