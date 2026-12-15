@@ -1408,7 +1408,9 @@ function jobsUI(){
 }
 function jobCard(t){
   const r=S.robots.find(x=>x.robotID===t.robotID), color=TASK_COLOR[t.status]||'#64748b';
-  const c=el('div',null,'card job'+(r&&r===S.robot?' on':'')), live=!!(r&&ACTIVE.has(t.status)&&r.activeTask===t.taskID);
+  // only a job under way (Running, or Waiting = paused/blocked mid-route) is tied to its robot; Queued has not started yet
+  const going=!!(r&&['Running','Waiting'].includes(t.status));
+  const c=el('div',null,'card job'+(going&&r===S.robot?' on':'')), live=!!(r&&ACTIVE.has(t.status)&&r.activeTask===t.taskID);
   const top=el('div',null,'jtop'); top.append(pill(t.status,color,TASK_ICON[t.status]),el('span',t.taskID,'mute'));
   const main=el('div',null,'jmain'), dot=el('span',null,'dot'), to=el('span',null,'to');
   dot.style.background=r?r.color:'#94a3b8';
@@ -1434,8 +1436,8 @@ function jobCard(t){
     b.onclick=e=>{e.stopPropagation();cancelTask(r,t);side();draw()}; act.append(b); c.append(act);
   }
   c.title=t.endedAt?`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`:'';
-  // only a job still going (Queued, Running, Waiting) takes you to its robot; a finished one is just a record
-  if(r&&ACTIVE.has(t.status)){c.classList.add('open');c.onclick=()=>{S.robot=r;focusRobot(r);side();draw()}}
+  // only a job under way takes you to its robot; a Queued one (not started) and a finished one are just records
+  if(going){c.classList.add('open');c.onclick=()=>{S.robot=r;focusRobot(r);side();draw()}}
   return c;
 }
 

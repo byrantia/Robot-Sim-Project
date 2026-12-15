@@ -176,8 +176,25 @@
   const resetBtn = ibtn('reset', 'Reset', 'Put every robot back at its start point and clear all jobs (sim:reset)');
   pauseBtn.onclick = () => call(simState === 'running' ? 'sim:pause' : 'sim:resume').then((res) => { if (!res.success) fail(null, res); });
   resetBtn.onclick = () => { if (confirm('Reset the simulation? Every robot goes back to its start point and all jobs are cleared.')) call('sim:reset').then((res) => { if (!res.success) fail(null, res); }); };
-  $('#simtools').append(pauseBtn, resetBtn);
+  // Run timer next to Reset: how long the simulation clock has been running since this page connected (stops while
+  // paused, starts again from 0 when the page reconnects). Display only: it sends nothing to the server.
+  const runClock = el('span', '0:00:00', 'mute');
+  runClock.title = 'How long the simulation has been running (since this page connected; not counting pauses)';
+  runClock.style.cssText = 'font-variant-numeric:tabular-nums;font-size:12px;min-width:52px';
+  let runMs = 0, runSince = null;
+  const runTime = () => runMs + (runSince ? Date.now() - runSince : 0);
+  const showRun = () => { const s = Math.floor(runTime() / 1000); runClock.textContent = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`; };
+  const runFrom = (state) => {   // follows the clock: counts while it runs, holds while it is paused or offline
+    if (state === 'running' && !runSince) runSince = Date.now();
+    else if (state !== 'running' && runSince) { runMs += Date.now() - runSince; runSince = null; }
+    showRun();
+  };
+  setInterval(showRun, 250);
+  socket.on('connect', () => { runMs = 0; runSince = null; showRun(); });   // the server sends sim:state right after
+  socket.on('disconnect', () => runFrom('offline'));
+  $('#simtools').append(pauseBtn, resetBtn, runClock);
   function showSim() {
+    runFrom(simState);
     const run = simState === 'running';
     pauseBtn.innerHTML = svg(run ? 'pause' : 'play') + `<span class="lbl">${run ? 'Pause' : 'Resume'}</span>`;
     pauseBtn.setAttribute('aria-pressed', String(!run)); note();

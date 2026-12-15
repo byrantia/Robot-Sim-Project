@@ -39,7 +39,7 @@ console.log("\nSending robot:move (forward 1 metre)...");
 const result = await api("robot:move", {
 robotID: robotID,
 command: "backward",
-distance: 1
+distance: 10
 });
 
 console.log("API RESPONSE:", result);
