@@ -11,7 +11,7 @@ async function api(event, data = {}) {
 
 // ===== CHANGE THESE VALUES =====
 const robotID = "robot_1";
-const location = "DLDO L5A";
+const location = "L4A DLDO";
 
 // Optional: set to a valid map level
 const level = undefined;
@@ -42,7 +42,7 @@ socket.on("connect", async () => {
 
         // 2. Robot must be available
         if (
-            !["Idle", "Completed"].includes(before.data.state) ||
+            !["Idle", "Completed","Charging"].includes(before.data.state) ||
             before.data.activeTask
         ) {
             console.log("\nRobot is not available.");

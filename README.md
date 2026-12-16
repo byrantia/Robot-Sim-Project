@@ -15,7 +15,11 @@
 The page has two modes, switched at the top left: **Test** (robots, obstacles, jobs) and **Edit map** (the map itself).
 A bar over the map always says what a click on the map will do.
 1. Open a map with **Open map**, or put one in `data/` to load it automatically. The top bar shows **● Connected**
-   once the server has it.
+   once the server has it. The **map selector** (between View and Open map) lists the maps in `data/` (`map:list`,
+   edited ones included). Picking one asks first, then the server loads it (`POST /api/map/import`, as Open map and
+   Apply map do) and the simulation starts fresh: robots, jobs and obstacles are removed. The page shows the new map
+   only once the server has taken it; a file that is not valid JSON or not a nav graph, or that the server refuses,
+   changes nothing and the error shows. A page reload still loads the default map (the first in `data/`).
 2. In **Test** mode, press **Add robot** in the top bar, then click on the map. The bar over the map holds its name,
    speed and heading. The server creates it and gives it its ID.
 3. In the **Assign job** panel on the right, choose the robot (or select it in the left panel or on the map), a
@@ -27,19 +31,36 @@ A bar over the map always says what a click on the map will do.
    could not start has Cancel, and keeps the reason. Filter Active or All; the arrow next to the title folds it away.
    A job that fails to start shows the real reason (for example "No route for robot_1 to …").
 5. Click a robot's card in the left panel (the arrow on it) to open or close its details, right under the card.
-   They have **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Drive** and **Faults**.
+   They have **Pause** / **Resume**, **Cancel** and **E-stop** while it is on a job or a move; while Teleop is ON a
+   manual move has none of these there (use the Drive tab's E-stop and stop). Under them is the **Drive** tab.
    **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
    turn 90°, and the middle button stops the move. **E-stop** is at its top left. The pad only works while **Teleop**
    (top right) is ON; then the keyboard drives the selected robot too: hold ↑ / ↓ to drive, ← / → to turn, and let go
    to stop. Teleop is a server setting for every robot and every client (see [Teleop](#teleop)): with it OFF, every
    `robot:move` is refused, stop included, and switching it OFF stops every manual move at once. E-stop, Pause /
-   Resume and jobs work either way. **Hardware settings** (bottom of Drive) opens the robot's settings (name, speed,
-   sensor range, max detour, heading, path colour, battery) in a panel beside the robot on the map, on whichever side
-   has room; X, Esc or a click elsewhere closes it.
+   Resume and jobs work either way. Under the pad is **Go To**: pick a floor and a place (from `location:list`) and press **Go now** (`robot:goto`: it
+   makes the job and starts it at once; one job per robot). **Assign job** stays the two-step way (`task:assign`, then
+   `robot:navigate`). Under Go To, two buttons each open a panel beside the robot on the map (on whichever side has
+   room, clear of the Assign job panel; X, Esc or a click elsewhere closes it):
+   - **Hardware settings**: name, speed, sensor range, max detour, heading, path colour and battery (`robot:configure`).
+     The heading is sent when you leave the box or press Enter (`orientation`); the robot turns only when the server
+     accepts it, which it does only while the robot stands still with no job (Idle, Charging or Completed). Otherwise
+     the error shows and the box goes back to its real heading.
+   - **Faults**: the fault controls and **Clear all faults** (`robot:fault`), with the result of the last one; and the
+     **Network / API console**: every command any client sends (see [API trace](#api-trace-who-sent-what)), with its
+     payload, the server's reply (`success`, `failureCode`, `failureMessage`) and how long it took. It keeps the last 200; **Clear logs** only clears the list.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
-7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
-   drag levels into a new order in the level bar. **Esc** goes back to Select & move.
+7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo, Save and Apply
+   map. You can drag levels into a new order in the level bar. **Esc** goes back to Select & move. A selected node's
+   **Place name** makes it a place (POI) robots can be sent to; empty, it is a waypoint.
+   - **Save** only writes the map to its JSON file (`<name>_edited.json`). The simulator keeps the map it has.
+   - **Apply map** makes the simulator use the map as it is in the editor now, saved or not, through the same map
+     import as opening a file (`POST /api/map/import`). It asks first, because it resets the simulation: every robot,
+     job and obstacle is removed. "Applied to the simulator" shows only once the server has taken it; if it refuses
+     the map (or cannot be reached), the reason shows in the left panel and the simulator keeps the map it had. After
+     that, `map:get`, `location:list`, `robot:goto` and `robot:navigate` use the applied map.
+   - Reloading the page still loads its map file again and resets the simulation, as before.
 8. The button at the top left hides or shows the left panel; the arrow tab in the top right corner of the map hides
    or shows the Assign job panel.
 9. Levels are in the **level bar** on the right of the map, highest at the top: click one (or use the arrow keys).
@@ -103,6 +124,21 @@ every client, and it starts OFF when the server starts (`sim:reset` and loading 
 - The dashboard's Teleop button sends `teleop:set` and shows what the server says. `node test-robot-move.js` checks a
   running server (`SIM_URL`, default `http://localhost:3000`) from outside.
 
+## API trace (who sent what)
+The server records every command any client sends (the dashboard, a Node script, several clients at once) with its
+payload, the client, the reply it acknowledged and how long it took. It sends the record only to clients that ask for it:
+- `api:trace:subscribe` replies `{ clientID, history }`: this connection's id and the last 200 records (oldest first).
+  From then on the client gets `api:trace` for each command: `{ id, at, ms, client: { id, name }, event, payload, reply }`.
+  `api:trace:unsubscribe` stops it. Neither is itself recorded.
+- `client.name` is the optional `auth: { client: 'my script' }` a client connects with (the dashboard is `dashboard`),
+  otherwise null. The nav graph upload is recorded as `POST /api/map/import` with `{ bytes }` and client name `HTTP`.
+- Fields named like password, token, secret, auth, credential or api key are shown as `[hidden]`; a payload or reply
+  over 64 KB is shown as `{ truncated, bytes }`. The commands and their replies are unchanged.
+- The dashboard's Faults callout (Drive tab) shows the records in its Network/API console, each with who sent it
+  ("this page", the client name and the end of its id, or HTTP). It keeps the last 200, collects them while the callout
+  is closed, and Clear logs empties only the list. A command that never reached the server (not connected, or no reply
+  within 5 s) is shown once, marked page-side.
+
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past
 after a while; it keeps trying), Paused (`robot:stop`), Collision (a sensor fault: it drove into something),
@@ -149,7 +185,7 @@ no further than that.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
 ## Faults (motor / wheel / sensor / map switch failure)
-`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the robot's **Faults** tab (sent when you let go).
+`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the **Faults** callout (the Faults button on the robot's Drive tab; sent when you let go).
 - **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
   motor 50 % and wheel 50 % means a quarter of its speed.
 - **100 %:** it cannot move.

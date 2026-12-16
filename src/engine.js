@@ -149,9 +149,10 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     const f = p.fields;
     if (!f || typeof f !== 'object') return fail(C.INVALID, 'fields is required.');
-    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour', 'runtime', 'battery'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
+    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour', 'runtime', 'battery', 'orientation'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
     const bat = this._badBattery(f); if (bat) return bat;
     if (f.battery !== undefined && r.state === 'Offline') return this._offlineFail(r);
+    if (f.orientation !== undefined) { const no = this._badHeading(r, f.orientation); if (no) return no; }
     const bad = this._badSensing(f); if (bad) return bad;
     if (f.name !== undefined && (typeof f.name !== 'string' || !f.name.trim())) return fail(C.INVALID, 'name must be non-empty text.');
     if (f.speed !== undefined && !(isNum(f.speed) && f.speed > 0)) return fail(C.INVALID, 'speed must be a number above 0.');
@@ -160,9 +161,22 @@ class Engine extends EventEmitter {
     if (f.sensorRange !== undefined) r.sensorRange = f.sensorRange;
     if (f.maxDetour !== undefined) r.maxDetour = f.maxDetour;
     if (f.runtime !== undefined) r.runtime = parseDuration(f.runtime);
+    // turned on the spot: only its heading changes (not its position, its start point or its state)
+    if (f.orientation !== undefined) r.orientation = norm(f.orientation % 360);
     if (f.battery !== undefined) { r.battery = f.battery; if (r.battery <= 0) { this._offline(r); return ok(clone(r)); } }
     this._pushRobot(r);
     return ok(clone(r));
+  }
+  // Heading set by hand (robot:configure orientation, degrees; kept as -180 to 180 like every heading): only while the
+  // robot stands still and is free (Idle, Charging, or Completed: just arrived, as task:assign allows). On a job the route sets its heading, robot:move turns it, and after an emergency
+  // stop (Error), a collision or a breakdown it must be cleared first.
+  _badHeading(r, deg) {
+    if (!isNum(deg)) return fail(C.INVALID, 'orientation must be a number of degrees.');
+    if (r.state === 'Offline') return this._offlineFail(r);
+    if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has ${r.activeTask}: its heading follows the route. Cancel the job or let it finish first.`);
+    if (r.activeMove) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is carrying out robot:move. Stop it first.`);
+    if (!['Idle', 'Charging', 'Completed'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}: its heading can only be set while it stands still with no job (Idle, Charging or Completed).`);
+    return null;
   }
   _badSensing(f) {
     if (f.sensorRange !== undefined && !(isNum(f.sensorRange) && f.sensorRange > 0)) return fail(C.INVALID, 'sensorRange must be a number above 0.');

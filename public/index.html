@@ -15,12 +15,15 @@ svg{flex:none}
 /* top bar */
 header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow-x:auto}
 header h1{font-size:15px;margin:0 6px 0 2px;font-weight:700;white-space:nowrap}
+header>:not(#status):not(#mapsel):not(.spacer){flex-shrink:0}.seg button{white-space:nowrap}   /* only the status text and the map selector give way */
 .spacer{flex:1 0 8px}
 .tools{display:flex;align-items:center;gap:6px}
 .tools[hidden]{display:none}
 .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
 #status{font-size:12px;color:var(--mute);flex:0 1 auto;min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #conn{font-size:12px;white-space:nowrap}
+#mapsel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:110px;max-width:220px;flex:0 1 auto;text-overflow:ellipsis;cursor:pointer}
+#mapsel:hover:not(:disabled){border-color:var(--accent)}#mapsel:disabled{opacity:.45;cursor:default}
 .netdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a;margin-right:6px;vertical-align:1px}
 .netdot.bad{background:var(--err)}
 .netdot.wait{background:#d97706}
@@ -84,6 +87,22 @@ details.sec:not([open])>summary::after{content:'+'}
 .callout .carrow{position:absolute;width:12px;height:12px;background:var(--panel);border:1px solid var(--line);transform:rotate(45deg)}
 .callout.at-right .carrow{left:-7px;border-top-color:transparent;border-right-color:transparent}
 .callout.at-left .carrow{right:-7px;border-bottom-color:transparent;border-left-color:transparent}
+/* Drive tab: Go To, Hardware settings, Faults (each opens the callout) */
+.ctxrow{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:12px}
+.gobox{border-top:1px solid var(--line);margin-top:12px}.gobox>.sub{display:flex;align-items:center;gap:6px}
+.ctxbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 4px;font-size:12px;line-height:1.2;text-align:center;white-space:normal}
+.callout h4{margin:4px 0 6px;font-size:13px}
+.callout .fwho{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.callout .flast{font-size:12px;margin:8px 0 0}.callout .ok{color:#16a34a}.callout .bad{color:var(--err)}
+.callout .cdet{border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+.callout .cdet>summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px}
+.unav{color:var(--mute);font-style:italic}
+pre.raw{max-height:200px;overflow:auto;font:11px/1.4 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;white-space:pre}
+.log{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.logrow{--c:#64748b;border:1px solid var(--line);border-left:3px solid var(--c);border-radius:6px;padding:4px 6px;font-size:12px}
+.logrow.ok{--c:#16a34a}.logrow.fail{--c:#dc2626}.logrow.wait{--c:#d97706}
+.logrow .lh{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}.logrow .src{font-size:11px;padding:0 5px;border-radius:4px;border:1px solid var(--line);color:var(--mute)}.logrow .src.own{color:var(--accent);border-color:var(--accent)}.logrow .st{color:var(--c)}.logrow .lfail{color:var(--err);margin:2px 0}
+.logrow details>summary{cursor:pointer;color:var(--mute);margin-top:2px}
 .menu h3{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
 .menu .opt{cursor:pointer;margin:6px 0}
 .places{list-style:none;margin:6px 0 0;padding:0;max-height:240px;overflow:auto}
@@ -191,7 +210,7 @@ canvas.drag{cursor:grabbing}
 .empty button,.empty p{pointer-events:auto}
 .empty p{margin:0;max-width:34ch;color:var(--mute)}
 /* narrower screens: icons only in the top bar, then panels below the map */
-@media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}}
+@media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}#mapsel{max-width:150px}}
 @media (max-width:820px){main,main.noside,main.noassign{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
   .stage{order:-1}#sidebar,#assign{border:0;border-top:1px solid var(--line);max-height:45vh}}
 </style>
@@ -219,17 +238,19 @@ canvas.drag{cursor:grabbing}
     <span class="sep"></span>
     <button id="undo" class="ibtn icon" data-icon="undo" disabled title="Undo (Ctrl+Z)" aria-label="Undo"></button>
     <button id="redo" class="ibtn icon" data-icon="redo" disabled title="Redo (Ctrl+Y)" aria-label="Redo"></button>
-    <button id="save" class="ibtn primary" data-icon="save" disabled title="Save the map (Ctrl+S)"><span class="lbl">Save</span></button>
+    <button id="save" class="ibtn primary" data-icon="save" disabled title="Save the map to its JSON file (Ctrl+S). The simulator keeps the map it has: use Apply map for that."><span class="lbl">Save</span></button>
+    <button id="apply" class="ibtn" data-icon="check" disabled title="Apply map: the simulator uses the map as it is here now (saved or not). Resets its robots, jobs and obstacles."><span class="lbl">Apply map</span></button>
   </div>
   <span class="spacer"></span>
   <span id="status" role="status"></span>
   <span id="conn"></span>
   <button id="viewbtn" class="ibtn" data-icon="eye" aria-haspopup="true" aria-expanded="false" aria-controls="viewmenu" title="What the map shows" disabled><span class="lbl">View</span></button>
+  <select id="mapsel" aria-label="Map" disabled><option>Maps…</option></select>
   <button id="open" class="ibtn" data-icon="open" title="Open a map (nav graph JSON)"><span class="lbl">Open map</span></button>
   <input id="file" type="file" accept=".json,application/json" hidden>
 </header>
 <div id="viewmenu" class="menu" role="group" aria-label="Map view" hidden></div>
-<div id="hwpop" class="callout" role="dialog" aria-label="Hardware settings" hidden></div>
+<div id="ctxpop" class="callout" role="dialog" aria-label="Robot controls" hidden></div>
 <main>
   <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
   <div class="stage" id="stage">
@@ -277,7 +298,7 @@ function parseNavGraph(json){
       if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)) throw new Error(`Level “${name}”, node “${id}”: pose.x and pose.y must be numbers.`);
       let actions;
       try{actions=parseActions(n.actions)}catch(e){throw new Error(`Level “${name}”, node “${id}”: ${e.message}.`)}
-      const node={id,x:p.x,y:p.y,z:p.z,poi:n.locationName||'',actions,links:0,out:[],ox:p.x,oy:p.y};
+      const node={id,x:p.x,y:p.y,z:p.z,poi:n.locationName||'',opoi:n.locationName||'',actions,links:0,out:[],ox:p.x,oy:p.y};
       list.push(node); byId.set(id,node); adj.set(node,[]);
     }
     for(const [id,n] of Object.entries(nodes)){
@@ -363,7 +384,7 @@ function sx(n){const v=view();return v.ox+n.x*v.s}
 function sy(n){const v=view();return v.oy-n.y*v.s}
 
 function draw(){
-  updateBars(); hwPlace();
+  updateBars(); ctxPlace();
   const dpr=window.devicePixelRatio||1;
   cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
@@ -632,7 +653,7 @@ const ICONS={
   x:'<path d="M6 6l12 12M18 6 6 18"/>', check:'<path d="m5 12.5 4.5 4.5L19 7"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   bolt:'<path d="M13 2 5 13.5h6L10 22l8-11.5h-6z"/>', alert:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   layers:'<path d="m12 3 9.5 5-9.5 5-9.5-5z"/><path d="m2.5 13 9.5 5 9.5-5"/>', eye:'<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/>',
+  gear:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   wrench:'<path d="M14.5 5.5a4.5 4.5 0 0 0 4.9 6.2L11 20a2.1 2.1 0 0 1-3-3l8.3-8.4a4.5 4.5 0 0 1-1.8-3.1z"/>',
   move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
   // emergency stop: a red push button in a yellow ring (drawn in its own colours, not the text colour)
@@ -792,6 +813,9 @@ function assignTask(r,node,levelName,lift){
 function robotMoved(r){const t=taskOf(r);if(t)planTask(r,t)}
 // A robot setting was changed in the panel (api.js sends it to the server).
 function robotChanged(r,fields){}
+// Heading typed in Hardware settings. Here (no server) it turns at once, kept as -180..180°; api.js sends it to the
+// server instead (robot:configure orientation) and the robot turns only once the server accepts it.
+function robotHeading(r,deg){r.orientation=((deg%360)+540)%360-180;side();draw()}
 // Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
 // multiply); at 100% it cannot move. A sensor fault (yes / no): it cannot sense obstacles or walls and drives into
 // them (Collision). Here it only marks the robot; api.js sends it to the server.
@@ -1048,7 +1072,8 @@ function robotDetail(a,r){
   const box=el('div',null,'detail'), head=el('div',null,'dhead'), dot=el('span',null,'dot'), t=taskOf(r);
   dot.style.background=r.color;
   const loc=ibtn('locate','','Centre the map on it'); loc.onclick=()=>{focusRobot(r);draw()};
-  const del=ibtn('trash','','Delete this robot','danger'); del.onclick=()=>{if(confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
+  const del=ibtn('trash','',r.deleting?'Deleting…':'Delete this robot','danger'); del.disabled=!!r.deleting;   // r.deleting: api.js, while the server deletes it
+  del.onclick=()=>{if(!r.deleting&&confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
   head.append(el('span',r.robotID,'rid'),loc,del); box.append(head);   // name and state are on the card above
   const d=el('dl'), rows=[['Level',short(r.level)],['Position',`${r.position.x.toFixed(2)}, ${r.position.y.toFixed(2)} · ${Math.round(r.orientation)}°`]];
   if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
@@ -1067,26 +1092,26 @@ function robotDetail(a,r){
   }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
-  // its settings: Hardware settings on the Drive tab (a callout); its job: the Assign job panel. A saved 'settings' tab opens Drive.
-  const TABS=[['drive','move','Drive'],['faults','wrench','Faults']];
+  // its settings, faults and the API console: the buttons under the Drive tab's pad (callouts); its job: the Assign job
+  // panel. A saved 'settings' or 'faults' tab opens Drive.
+  const TABS=[['drive','move','Drive']];
   if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='drive';
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
     const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
-    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor||f.map);
-    b.innerHTML=svg(warn?'alert':icon,14)+`<span>${label}</span>`;
+    b.innerHTML=svg(icon,14)+`<span>${label}</span>`;
     b.onclick=()=>{S.rtab=k;store('rtab',k);side()}; tabs.append(b);
   }
   box.append(tabs);
   const body=el('div'); box.append(body);
-  if(r.state==='Offline'&&S.rtab==='faults') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
-  else if(S.rtab==='drive') moveUI(body,r); else faultUI(body,r);
+  moveUI(body,r);
   a.append(box);
 }
 // Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
-// an emergency stop or a collision.
+// an emergency stop or a collision. While Teleop is ON a manual move gets none of these: the Drive tab has its own
+// E-stop and stop (■). A job keeps them either way (Teleop does not affect jobs).
 function actionsRow(box,r){
-  const t=taskOf(r), m=r.activeMove, row=el('div',null,'row');
+  const t=taskOf(r), m=S.teleop?null:r.activeMove, row=el('div',null,'row');
   const add=(icon,label,title,cls,fn)=>{const b=ibtn(icon,label,title,cls);b.onclick=()=>{fn();side();draw()};row.append(b)};
   if(t||m){
     if(r.stopped) add('play','Resume','Carry on from where it stopped (robot:start)','primary',()=>resumeRobot(r));
@@ -1148,8 +1173,8 @@ function taskPanel(rs,r){
 // arrow key to drive or turn, let go to stop); with it OFF only E-stop (and ■, to stop a move already going) work.
 const DRIVE_STEP=1, DRIVE_TURN=90;
 function moveUI(rs,r){
-  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);hwButton(rs,r);return}
-  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));hwButton(rs,r);return}
+  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);ctxButtons(rs,r);return}
+  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));ctxButtons(rs,r);return}
   const m=r.activeMove, top=el('div',null,'dtop');
   const es=ibtn('estop','E-stop','Stop at once; the robot goes to Error until cleared (robot:emergency-stop)','danger');
   es.onclick=()=>{teleDrop();stopRobot(r);side();draw()};
@@ -1175,7 +1200,7 @@ function moveUI(rs,r){
   info.append(el('span',now,m?'':'mute'),rd); rs.append(info);
   rs.append(on?el('p',`Teleop on for ${r.name}: click an arrow to drive ${DRIVE_STEP} m or turn ${DRIVE_TURN}°, or hold an arrow key on the keyboard and let go to stop.`,'hint')
     :el('p','Teleop is off: turn it on to drive.','mute'));
-  hwButton(rs,r);
+  ctxButtons(rs,r);
 }
 // Level dropdown (Drive tab): carry the robot to another level by hand. It is put on the node there nearest where it
 // is, and the map follows it. Not while it is moving (finish or stop the move first).
@@ -1208,7 +1233,7 @@ document.addEventListener('keydown',e=>{
 },true);
 document.addEventListener('keyup',e=>{if(teleHeld&&e.key===teleHeld.key){e.preventDefault();teleStop();side();draw()}},true);
 addEventListener('blur',()=>teleStop());
-// Robot settings: shown in the Hardware settings callout on the Drive tab (hwSync)
+// Robot settings: shown in the Hardware settings callout on the Drive tab (ctxSync)
 let runtimeTimer=null;
 function settingsUI(rs,r){
   field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
@@ -1216,7 +1241,11 @@ function settingsUI(rs,r){
   // sensor range: how far it senses obstacles; max detour: how far a reroute may stray from the planned path
   field(rs,'Sensor range (m)',r.sensorRange,'number',v=>{if(+v>0){r.sensorRange=+v;robotChanged(r,{sensorRange:r.sensorRange})}},{min:0.1,step:0.5});
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
-  field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
+  // heading: sent when you leave the box or press Enter (robotHeading); the box shows the robot's real heading again
+  // if it is not a number or the server refuses it (while it moves, has a job, or is in Error or Offline)
+  {const h=field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',()=>{},{step:15});
+   h.onchange=()=>{const v=h.value===''?NaN:+h.value; const shown=()=>{h.value=Math.round(r.orientation*10)/10};
+   if(Number.isFinite(v)) Promise.resolve(robotHeading(r,v)).then(shown); else shown()}}
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
   // how long a full battery lasts: scroll the boxes; sent to the robot once you stop for half a second
   const lasts=el('p',`A full battery lasts ${dur(r.runtime||8*3600)}. At 0% it is Offline until it is put on a charging place.`,'mute');
@@ -1228,50 +1257,82 @@ function settingsUI(rs,r){
   rs.append(lasts);
   rs.append(el('p',taskOf(r)?'On a job: while it is Waiting, Stuck or Paused you can drag it on the map, out of the way. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
 }
-// Hardware settings callout (Drive tab): the Settings tab's own content (settingsUI) in a floating panel beside the
-// robot, so you can check it without leaving Drive. Its arrow points at the robot on the map (or at the button when
-// the robot is not in view); it opens on whichever side has free map, away from the level bar, zoom buttons and the
-// Assign job panel. X, Escape or a click anywhere else closes it; so does choosing another robot, tab or mode.
-const HW={r:null,side:null};   // r: the robot it is open for; side: 'right' / 'left' of the robot, kept while it fits
-function hwButton(rs,r){
-  const open=HW.r===r, row=el('div',null,'row');
-  const b=ibtn('callout','Hardware settings','',open?'primary':''); b.id='hwbtn';
-  b.setAttribute('aria-haspopup','dialog'); b.setAttribute('aria-controls','hwpop'); hwBtnState(b,open);
-  b.onclick=()=>HW.r===r?hwClose():hwOpen(r);
-  row.append(b); rs.append(row);
-}
-function hwBtnState(b,open){
-  b.classList.toggle('primary',open); b.setAttribute('aria-expanded',String(open));
-  b.title=open?'Close the hardware settings':'Show this robot’s hardware settings beside it, without leaving Drive';
-}
-function hwOpen(r){HW.r=r;HW.side=null;side();const x=$('#hwpop .chead button');if(x)x.focus()}
-// closes in place, without rebuilding the panel, so a click elsewhere in it still lands on what was clicked
-function hwClose(focus){
-  if(!HW.r) return;
-  HW.r=null; $('#hwpop').hidden=true;
-  const b=$('#hwbtn'); if(b){hwBtnState(b,false);if(focus)b.focus()}
-}
-// after every side(): close it if its robot or the Drive tab is gone; otherwise refresh it (not while you are typing
-// in it or the pointer is over it, so a field or the battery picker is never rebuilt under you) and place it
-function hwSync(){
-  const p=$('#hwpop'), r=HW.r;
-  if(r&&(S.robot!==r||!S.robots.includes(r)||!$('#hwbtn'))) HW.r=null;
-  if(!HW.r){p.hidden=true;return}
-  if(p.hidden||!(p.contains(document.activeElement)||p.matches(':hover'))){
-    const old=p.querySelector('.cbody'), top=old?old.scrollTop:0;
-    const head=el('div',null,'chead'), x=ibtn('x','','Close (Esc)'), body=el('div',null,'cbody');
-    head.innerHTML=svg('callout',15)+'<span>Hardware settings</span>'; head.append(el('span',r.name,'mute'),x);
-    x.onclick=()=>hwClose(true);
-    settingsUI(body,r);
-    p.replaceChildren(el('div',null,'carrow'),head,body); body.scrollTop=top;
+// Drive tab contextual controls: Go To, Hardware settings and Faults. Each opens a floating callout beside the robot
+// (one at a time, so they never overlap), without leaving Drive. Its arrow points at the robot on the map (or at the
+// button when the robot is not in view); it opens on whichever side has free map, away from the level bar, zoom
+// buttons and the Assign job panel. X, Escape or a click anywhere else closes it; so does choosing another robot,
+// tab or mode.
+const CTX={kind:null,r:null,side:null,open:new Set(),live:null};   // open: <details> left open (kept while the page is open)
+const CTX_KINDS={
+  hw:{icon:'gear',label:'Hardware settings',title:'Its settings: name, speed, sensor range, battery … (robot:configure)',width:300,build:(b,r)=>settingsUI(b,r)},
+  faults:{icon:'alert',label:'Faults',title:'Simulate faults (robot:fault) and see the API traffic',width:380,build:(b,r)=>faultsUI(b,r)},
+};
+// under the Drive tab: Go To (in the panel itself), then the buttons that open the callouts
+function ctxButtons(rs,r){
+  const go=el('div',null,'gobox'), h=el('p',null,'sub'); h.innerHTML=svg('route',14)+'<span>Go To</span>';
+  go.append(h); gotoUI(go,r); rs.append(go);
+  const row=el('div',null,'ctxrow');
+  for(const [k,c] of Object.entries(CTX_KINDS)){
+    const b=el('button',null,'ctxbtn'); b.dataset.ctx=k; b.innerHTML=svg(c.icon,18)+`<span>${esc(c.label)}</span>`;
+    b.setAttribute('aria-haspopup','dialog'); b.setAttribute('aria-controls','ctxpop');
+    b.onclick=()=>CTX.r===r&&CTX.kind===k?ctxClose():ctxOpen(r,k);
+    row.append(b);
   }
-  p.hidden=false; hwPlace();
+  rs.append(row); ctxBtnState();
+}
+const ctxBtn=()=>CTX.kind&&$(`#side .ctxbtn[data-ctx="${CTX.kind}"]`);
+function ctxBtnState(){
+  for(const b of document.querySelectorAll('#side .ctxbtn')){
+    const open=b.dataset.ctx===CTX.kind, c=CTX_KINDS[b.dataset.ctx];
+    b.classList.toggle('primary',open); b.setAttribute('aria-expanded',String(open)); b.title=open?`Close ${c.label}`:c.title;
+  }
+}
+function ctxOpen(r,k){
+  CTX.r=r; CTX.kind=k; CTX.side=null; $('#ctxpop').dataset.kind='';
+  side(); const x=$('#ctxpop .chead button'); if(x) x.focus();
+}
+// closes in place, without rebuilding the panel, so a click elsewhere in it still lands on what was clicked
+function ctxClose(focus){
+  if(!CTX.kind) return;
+  const b=ctxBtn(); CTX.kind=null; CTX.r=null; CTX.live=null; $('#ctxpop').hidden=true; ctxBtnState();
+  if(focus&&b) b.focus();
+}
+// after every side(): close it if its robot or the Drive tab is gone; otherwise rebuild it from the latest data (not
+// while you are typing in a box or choosing in a list in it, dragging a slider, or scrolling the battery picker: then
+// only its live parts are refreshed, so nothing is rebuilt under you) and place it
+function ctxSync(){
+  const p=$('#ctxpop'), r=CTX.r;
+  if(r&&(S.robot!==r||!S.robots.includes(r)||!ctxBtn())){CTX.kind=null;CTX.r=null;CTX.live=null}
+  if(!CTX.kind){p.hidden=true;return}
+  const a=document.activeElement, using=sliding||!!p.querySelector('.dpick:hover')||(p.contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea'));
+  if(p.hidden||p.dataset.kind!==CTX.kind||!using) ctxBuild();
+  else if(CTX.live) CTX.live();
+  p.hidden=false; ctxPlace();
+}
+function ctxBuild(){
+  const p=$('#ctxpop'), r=CTX.r, c=CTX_KINDS[CTX.kind];
+  const SCROLLS='.cbody,.log,pre.raw', keep=p.dataset.kind===CTX.kind?[...p.querySelectorAll(SCROLLS)].map(e=>e.scrollTop):[];   // where you had scrolled to
+  const head=el('div',null,'chead'), x=ibtn('x','','Close (Esc)'), body=el('div',null,'cbody');
+  head.innerHTML=svg(c.icon,15)+`<span>${esc(c.label)}</span>`; head.append(el('span',r.name,'mute'),x);
+  x.onclick=()=>ctxClose(true);
+  CTX.live=null; c.build(body,r);
+  p.dataset.kind=CTX.kind; p.setAttribute('aria-label',`${c.label}: ${r.name}`); p.style.width=c.width+'px';
+  p.replaceChildren(el('div',null,'carrow'),head,body);
+  [...p.querySelectorAll(SCROLLS)].forEach((e,i)=>{if(keep[i])e.scrollTop=keep[i]});
+}
+// a <details> in a callout that stays open or closed across rebuilds
+function ctxDetails(box,key,title){
+  const d=el('details',null,'cdet'), s=el('summary'); s.innerHTML=title; d.open=CTX.open.has(key);
+  d.ontoggle=()=>{d.open?CTX.open.add(key):CTX.open.delete(key)};
+  d.append(s); box.append(d); return d;
 }
 // Puts it beside its anchor: right of it if that has room, else left (the side it is on is kept while it still fits,
-// so it does not jump from side to side while the robot drives). Called on every draw() too, so it follows the robot.
-function hwPlace(){
-  const p=$('#hwpop'), r=HW.r, b=$('#hwbtn'); if(!r||p.hidden||!b) return;
-  const st=$('#stage').getBoundingClientRect(), pad=10, gap=12;
+// so it does not jump from side to side while the robot drives). It stays inside the map area; when that is too
+// small it gets narrower and scrolls. Called on every draw() too, so it follows the robot as you pan, zoom or drive.
+function ctxPlace(){
+  const p=$('#ctxpop'), r=CTX.r, b=ctxBtn(); if(!r||p.hidden||!b) return;
+  const st=$('#stage').getBoundingClientRect(), pad=10, gap=12, c=CTX_KINDS[CTX.kind];
+  p.style.width=Math.max(220,Math.min(c.width,st.width-2*pad))+'px';
   p.style.maxHeight=Math.max(160,st.height-2*pad)+'px';
   const w=p.offsetWidth, h=p.offsetHeight;
   // free map: the stage, less the controls on its right edge (level bar, zoom buttons, the Assign job tab)
@@ -1285,17 +1346,183 @@ function hwPlace(){
   }
   if(!onMap){const k=b.getBoundingClientRect();ax=k.right;ay=k.top+k.height/2;rad=0}   // the robot is not in view: point at the button
   const roomR=right-(ax+rad+gap)-w, roomL=(ax-rad-gap-w)-left;
-  let s=onMap?HW.side:'right';
+  let s=onMap?CTX.side:'right';
   if(onMap&&!(s==='right'?roomR>=0:s==='left'?roomL>=0:false)) s=roomR>=0?'right':roomL>=0?'left':roomR>=roomL?'right':'left';
-  HW.side=s;
+  CTX.side=s;
   const x=Math.min(Math.max(s==='right'?ax+rad+gap:ax-rad-gap-w,left),Math.max(left,right-w));
   const y=Math.min(Math.max(ay-h/2,st.top+pad),Math.max(st.top+pad,st.bottom-pad-h));
   p.style.left=x+'px'; p.style.top=y+'px';
   p.classList.toggle('at-right',s==='right'); p.classList.toggle('at-left',s==='left');
   const a=p.querySelector('.carrow'); if(a) a.style.top=Math.min(Math.max(ay-y-6,12),h-24)+'px';
 }
-document.addEventListener('pointerdown',e=>{if(HW.r&&!e.target.closest('#hwpop,#hwbtn')) hwClose()});
-document.addEventListener('keydown',e=>{if(e.key==='Escape'&&HW.r){e.stopPropagation();hwClose(true)}},true);
+document.addEventListener('pointerdown',e=>{if(CTX.kind&&!e.target.closest('#ctxpop,.ctxbtn')) ctxClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&CTX.kind){e.stopPropagation();ctxClose(true)}},true);
+
+// Go To: robot:goto, straight away. It uses the same task engine as Assign job (the server makes the job and starts
+// it; one job per robot). It is in the robot's Drive tab. The places come from location:list when the tab shows a
+// robot (again for another robot, or after a map is loaded); nothing else is sent until Go now.
+// With a server, api.js swaps in the real calls; here they work on the page's own map.
+const GOTO={for:null,list:null,level:'',loc:'',msg:null,busy:false};
+function listLocations(){
+  const locations=[];
+  for(const L of S.levels) for(const n of L.pois) locations.push({name:n.poi,level:L.name,nodeID:n.id,x:n.x,y:n.y,charger:/charg/i.test(n.poi)});
+  return Promise.resolve({success:true,data:{locations}});
+}
+function gotoLocation(r,location,level){
+  const L=S.levels.find(x=>x.name===level), n=L&&L.pois.find(p=>p.poi===location);
+  if(!n) return Promise.resolve({success:false,failureCode:1001,failureMessage:`No place "${location}".`});
+  assignTask(r,n,level); const t=taskOf(r);
+  return Promise.resolve(t?{success:true,data:{taskID:t.taskID}}:{success:false,failureCode:0,failureMessage:S.msg||'It could not start.'});
+}
+function gotoUI(rs,r){
+  if(GOTO.for!==r) Object.assign(GOTO,{for:r,list:null,level:'',loc:'',msg:null,busy:false});
+  const rebuild=()=>{if(GOTO.for===r)side()};
+  if(!GOTO.list){
+    GOTO.list='loading';
+    listLocations().then(res=>{GOTO.list=res;if(!GOTO.level)GOTO.level=r.level;rebuild()});
+  }
+  if(GOTO.list==='loading'){rs.append(el('p','Loading places (location:list)…','mute'));return}
+  if(!GOTO.list.success){rs.append(el('p',`location:list failed: ${GOTO.list.failureMessage} [${GOTO.list.failureCode}]`,'msg'));return}
+  const all=GOTO.list.data.locations||[], levels=[...new Set(all.map(l=>l.level))];
+  if(!levels.includes(GOTO.level)) GOTO.level=levels.includes(r.level)?r.level:levels[0]||'';
+  if(levels.length>1){
+    const lab=el('label',null,'field'), sel=el('select');
+    for(const n of levels) sel.append(new Option(n,n));
+    sel.value=GOTO.level; sel.onchange=()=>{GOTO.level=sel.value;GOTO.loc='';GOTO.msg=null;rebuild()};
+    lab.append(el('span','Floor'),sel); rs.append(lab);
+  }
+  const here=all.filter(l=>l.level===GOTO.level), lab=el('label',null,'field'), sel=el('select');
+  sel.append(new Option(here.length?'Choose a place…':'No places on this floor',''));
+  for(const l of here) sel.append(new Option(l.name+(l.charger?' (charging)':''),l.name));
+  sel.value=GOTO.loc; sel.disabled=!here.length; sel.onchange=()=>{GOTO.loc=sel.value;GOTO.msg=null;rebuild()};
+  lab.append(el('span','Destination'),sel); rs.append(lab);
+  const go=ibtn('play',GOTO.busy?'Sending…':'Go now','Send it there now (robot:goto)','primary'); go.disabled=!GOTO.loc||GOTO.busy;
+  go.onclick=()=>{
+    GOTO.busy=true; GOTO.msg=null; rebuild();
+    const to=GOTO.loc, lv=GOTO.level;
+    gotoLocation(r,to,lv).then(res=>{
+      GOTO.busy=false;
+      GOTO.msg=res.success?{ok:true,text:`Going to ${to}${levels.length>1?` (${short(lv)})`:''}: job ${res.data&&res.data.taskID||''} started. Follow it in Job history.`}
+        :{ok:false,text:`${res.failureMessage} [${res.failureCode}]`};
+      side(); draw(); rebuild();
+    });
+  };
+  const row=el('div',null,'row'); row.append(go); rs.append(row);
+  if(GOTO.msg) rs.append(el('p',GOTO.msg.text,GOTO.msg.ok?'hint':'msg'));
+  const t=taskOf(r);
+  rs.append(el('p',t?`It is on a job (${t.taskID}): one job at a time, so the server will refuse a new one until it ends.`
+    :'Go To starts a job at once (robot:goto). To create a job and start it separately, use Assign job.','mute'));
+}
+
+// Faults callout: the fault controls (robot:fault), a clear-all, and the API console. It sends nothing by
+// itself: what it shows comes from what the server already sent.
+function clearFaults(r){
+  const f=r.faults||{};
+  if(f.motor) robotFault(r,'motor',0); if(f.wheel) robotFault(r,'wheel',0);
+  if(f.sensor) robotFault(r,'sensor',false); if(f.map) robotFault(r,'map',false);
+}
+const jsonText=(v,max=20000)=>{let s;try{s=JSON.stringify(v,null,2)}catch(e){s=String(v)}return s===undefined?'undefined':s.length>max?s.slice(0,max)+`\n… (${s.length-max} more characters)`:s};
+function faultsUI(rs,r){
+  const top=el('div'), who=el('div',null,'fwho'), last=el('p',null,'flast');
+  rs.append(top);
+  top.append(el('h4','Faults'),who);
+  faultUI(top,r);
+  const clr=ibtn('x','Clear all faults','Set motor and wheel to 0% and turn sensor and map faults off (robot:fault)'); clr.onclick=()=>clearFaults(r);
+  const row=el('div',null,'row'); row.append(clr); top.append(row);
+  if(['Error','Collision'].includes(r.state)&&!(robotHealth(r)<=0))
+    top.append(el('p',`${r.state} after ${r.state==='Error'?'an emergency stop':'a collision'} is not a fault: clear it with Clear ${r.state==='Error'?'error':'collision'} (robot:start) on the robot card.`,'mute'));
+  top.append(last);
+  const con=ctxDetails(rs,'console',svg('route',14)+'<span>Network / API console</span>'), conBox=el('div'); con.append(conBox);
+  const live=()=>{
+    const f=r.faults||{};
+    clr.disabled=!(f.motor||f.wheel||f.sensor||f.map)||r.state==='Offline';   // only when there is a fault to clear
+    who.innerHTML=`<code>${esc(r.robotID)}</code>`; who.append(statePill(r));
+    const e=[...apiLog].reverse().find(x=>x.event==='robot:fault'&&x.robotID===r.robotID);
+    last.className='flast'; last.innerHTML=!e?'<span class="unav">No robot:fault sent yet.</span>'
+      :!e.reply?`Last <code>robot:fault</code> (${esc(e.payload.type)}): waiting for the server…`
+      :e.reply.success?`Last <code>robot:fault</code> (${esc(e.payload.type)}): <b class="ok">success</b>`
+      :`Last <code>robot:fault</code> (${esc(e.payload.type)}): <b class="bad">failed</b> ${esc(e.reply.failureCode)} ${esc(e.reply.failureMessage)}`;
+    if(con.open&&conBox._ver!==apiLogVer) consoleUI(conBox,r);
+  };
+  con.addEventListener('toggle',()=>{if(con.open)consoleUI(conBox,r)});
+  CTX.live=live; live();
+}
+function consoleUI(box,r){
+  const list0=box.querySelector('.log'), top=list0?list0.scrollTop:0; box._ver=apiLogVer;
+  box.textContent='';
+  const bar=el('div',null,'row'), mine=el('label',null,'opt'), cb=el('input'); cb.type='checkbox'; cb.checked=!!CTX.mine;
+  cb.onchange=()=>{CTX.mine=cb.checked;consoleUI(box,r)}; mine.append(cb,` Only ${r.robotID}`);
+  const clr=ibtn('trash','Clear logs','Clear this list (it does not change the robot, its faults or jobs)');
+  clr.onclick=()=>{apiLog.length=0;apiLogCleared=new Date();apiLogVer++;consoleUI(box,r)};
+  bar.append(mine,clr); box.append(bar);
+  if(!window.robotApi){box.append(el('p','No server connection: nothing is sent.','mute'));return}
+  const list=el('div',null,'log'), rows=[...apiLog].reverse().filter(e=>!CTX.mine||e.robotID===r.robotID);
+  if(!rows.length) list.append(el('p',`No requests yet. Every command a client sends to the server (this page, scripts, other software) appears here with the server’s reply (last ${API_LOG_MAX}).`,'mute'));
+  for(const e of rows){
+    const st=!e.reply?'wait':e.reply.success?'ok':'fail', row=el('div',null,'logrow '+st), h=el('div',null,'lh');
+    const tm=e.at.toLocaleTimeString([],{hour12:false})+'.'+String(e.at.getMilliseconds()).padStart(3,'0');
+    const src=e.source||{label:'this page',own:true};
+    h.innerHTML=`<span class="mute">${tm}</span><span class="src${src.own?' own':''}" title="${src.local?'Made by this page: the server never answered it':src.clientID?'Socket.IO client '+esc(src.clientID):'Sent to the server over HTTP'}">${esc(src.label)}${src.local?' (page-side)':''}</span><code>${esc(e.event)}</code>${e.robotID?`<span class="mute">${esc(e.robotID)}</span>`:''}`
+      +`<b class="st">${st==='wait'?'waiting for reply…':`success: ${e.reply.success}`}</b>${e.ms!=null?`<span class="mute">${e.ms} ms</span>`:''}`;
+    row.append(h);
+    if(e.reply&&!e.reply.success) row.append(el('div',`failureCode ${e.reply.failureCode} · ${e.reply.failureMessage}${e.note?` (${e.note})`:''}`,'lfail'));
+    for(const [k,label,v] of [['req','→ Request',e.payload],['res','← Reply',e.reply]]){
+      if(k==='res'&&!e.reply) continue;
+      const d=el('details'), s=el('summary',label); d.open=!!e.open[k];
+      d.ontoggle=()=>{e.open[k]=d.open;if(d.open&&!d.querySelector('pre'))d.append(el('pre',jsonText(v),'raw'))};
+      if(d.open) d.append(el('pre',jsonText(v),'raw'));
+      d.prepend(s); row.append(d);
+    }
+    list.append(row);
+  }
+  box.append(list); list.scrollTop=top;
+}
+// API console log. With a server that traces (api:trace), every command any client sent to it and the reply it got,
+// as the server recorded them (this page's too: api.js subscribes); the page adds only what never got a reply from
+// the server (not connected, no reply in time), marked as its own. Without one, what this page sent through api.js's
+// call(). The newest API_LOG_MAX are kept, oldest first; it fills while the Faults callout is closed too. Values under
+// keys that look secret are hidden.
+const API_LOG_MAX=200, apiLog=[]; let apiLogVer=0;   // apiLogVer: bumped on every change, so the console redraws only then
+const SECRET=/pass(word)?|token|secret|auth|credential|api[-_]?key/i;
+function hideSecrets(v,depth=0){
+  if(!v||typeof v!=='object'||depth>4) return v;
+  let out=null;
+  for(const k of Object.keys(v)){
+    const x=SECRET.test(k)?'[hidden]':hideSecrets(v[k],depth+1);
+    if(x!==v[k]){out=out||(Array.isArray(v)?[...v]:{...v});out[k]=x}
+  }
+  return out||v;
+}
+function apiLogAdd(e){
+  apiLog.push(e);
+  if(apiLog.length>1&&apiLog[apiLog.length-2].at>e.at) apiLog.sort((a,b)=>a.at-b.at);   // a late one (history after a reconnect)
+  if(apiLog.length>API_LOG_MAX) apiLog.splice(0,apiLog.length-API_LOG_MAX);
+  apiLogChanged(); return e;
+}
+const robotOf=p=>p&&typeof p.robotID==='string'?p.robotID:null;
+// source: who sent it ({ label, own, local }); local: the page made the reply itself (it never reached the server)
+function apiLogStart(event,payload,source){
+  return apiLogAdd({at:new Date(),event,payload:hideSecrets(payload),robotID:robotOf(payload),reply:null,ms:null,note:null,open:{},source:source||{label:'this page',own:true}});
+}
+// a trace from the server (api:trace): own: it came from this page's connection
+// (one sent before Clear logs, or older than every entry kept once the log is full, is not added again: the server
+// sends its recent history again after a reconnect)
+let apiLogCleared=0;
+function apiLogTrace(t,own){
+  const at=new Date(t&&t.at);
+  if(!t||at<=apiLogCleared||(apiLog.length>=API_LOG_MAX&&at<apiLog[0].at)||apiLog.some(e=>e.id===t.id)) return;
+  const c=t.client||{}, short=c.id?' ·'+String(c.id).slice(-5):'';
+  const label=own?'this page':c.id?(c.name||'external client')+short:(c.name||'server');
+  apiLogAdd({id:t.id,at,event:t.event,payload:t.payload,robotID:robotOf(t.payload),reply:t.reply,ms:t.ms,note:null,open:{},source:{label,own,clientID:c.id}});
+}
+// note: set when the reply was made by the page, not the server (not connected, no reply in time)
+function apiLogEnd(e,reply,ms,note){e.reply=hideSecrets(reply);e.ms=ms;e.note=note||null;apiLogChanged()}
+let apiLogFrame=0;
+function apiLogChanged(){
+  apiLogVer++;
+  if(CTX.kind!=='faults'||apiLogFrame) return;
+  apiLogFrame=requestAnimationFrame(()=>{apiLogFrame=0;if(CTX.kind==='faults'&&CTX.live)CTX.live()});
+}
 function liftName(id){const l=((S.levels.root.liftConfig||{}).lifts||[]).find(x=>String(x.id)===String(id));return l&&l.name&&l.name!==String(id)?`${l.name} (${id})`:String(id)}
 // Lift choice when the destination is on another level. Auto takes the nearest lift that goes there.
 function liftField(rs,r){
@@ -1422,8 +1649,11 @@ function editUI(root){
   if(S.sel){
     const n=S.sel; a=section(root,'selected','Selected node','pin');
     const d=el('dl');
-    for(const [k,v] of [['Node',n.id],['Name',n.poi||'(waypoint)'],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
+    for(const [k,v] of [['Node',n.id],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
     a.append(d);
+    // place name (locationName): a node with a name is a place (POI) robots can be sent to; empty: a waypoint
+    {const i=field(a,'Place name',n.poi,'text',()=>{},{placeholder:'(waypoint)'});
+     i.onchange=()=>{const v=i.value.trim();if(v===n.poi)return;remember(L);n.poi=v;L.pois=L.list.filter(x=>x.poi);side();draw()}}
     const row=el('div',null,'row');
     for(const [k,t,icon] of [['start','Route from here','route'],['dest','Route to here','pin']]){
       const b=ibtn(icon,t,`Use this node as the route tester's ${k==='start'?'start':'destination'}`); b.onclick=()=>{S[k]={lv:S.cur,node:n};replan();side();draw()}; row.append(b);
@@ -1538,13 +1768,13 @@ function side(){
   updateHeader(); banner();
   if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
   levelBar();
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();hwSync();saveState();return}
+  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();ctxSync();saveState();return}
   msgUI(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
   if(!$('#viewmenu').hidden) viewMenu();
   jobsUI();
   assignUI();
-  hwSync();
+  ctxSync();
   saveState();
 }
 
@@ -1595,7 +1825,7 @@ function splitEdge(L,a,c,x,y){
 }
 function editedLevel(L){
   const same=(p,q,a,c)=>(p===a&&q===c)||(p===c&&q===a);
-  return L.origList.some(n=>L.byId.get(n.id)!==n)||L.list.some(n=>n.added||n.x!==n.ox||n.y!==n.oy)||L.edges.length!==L.orig.length||L.edges.some(([a,c])=>!L.orig.some(([p,q])=>same(p,q,a,c)));
+  return L.origList.some(n=>L.byId.get(n.id)!==n)||L.list.some(n=>n.added||n.x!==n.ox||n.y!==n.oy||n.poi!==(n.opoi??''))||L.edges.length!==L.orig.length||L.edges.some(([a,c])=>!L.orig.some(([p,q])=>same(p,q,a,c)));
 }
 function resetLevel(L){
   for(const n of L.list.filter(n=>n.added)) removeNode(L,n);
@@ -1607,8 +1837,8 @@ function resetLevel(L){
 }
 // Undo/redo: snapshots of one level's nodes, positions and links, taken before each edit.
 const hist={undo:[],redo:[]};
-function snap(L){return {L,nodes:L.list.map(n=>[n,n.x,n.y]),edges:L.edges.map(e=>[...e]),pois:[...L.pois]}}
-function remember(L,s=snap(L)){hist.undo.push(s);if(hist.undo.length>200)hist.undo.shift();hist.redo=[]}
+function snap(L){return {L,nodes:L.list.map(n=>[n,n.x,n.y,n.poi]),edges:L.edges.map(e=>[...e]),pois:[...L.pois]}}
+function remember(L,s=snap(L)){hist.undo.push(s);if(hist.undo.length>200)hist.undo.shift();hist.redo=[];S.applied=''}
 // Level order: everything that stores a level index (current level, views, route/task steps, task form) is remapped.
 let dragLv=null;
 function orderChanged(){return S.levels.some((L,i)=>L!==S.levels.orig[i])}
@@ -1638,7 +1868,7 @@ function moveLevel(from,to){
 }
 function restore(s){
   const L=s.L;
-  L.list=s.nodes.map(([n,x,y])=>{n.x=x;n.y=y;n.links=0;return n}); L.pois=[...s.pois];
+  L.list=s.nodes.map(([n,x,y,poi])=>{n.x=x;n.y=y;n.poi=poi;n.links=0;return n}); L.pois=L.list.filter(n=>n.poi); S.applied='';
   L.byId=new Map(L.list.map(n=>[n.id,n])); L.adj=new Map(L.list.map(n=>[n,[]]));
   L.edges=s.edges.map(e=>[...e]);
   for(const [a,c] of L.edges){L.adj.get(a).push(c); L.adj.get(c).push(a); a.links++; c.links++}
@@ -1688,21 +1918,21 @@ function loadText(text,src){
     }
     for(const L of levels) L.origList=[...L.list];
     levels.orig=[...levels];
-    S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
+    S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.applied='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
     $('#empty').style.display='none'; fit();
   }catch(err){
     S.error=err instanceof SyntaxError?'That file is not valid JSON.':err.message;
   }
-  side();draw();
+  side();draw();mapsUI();
 }
 async function load(file,handle){loadText(await file.text(),handle?{kind:'handle',name:file.name,handle}:{kind:'file',name:file.name})}
 
 function dirty(){return S.levels.length>0&&(orderChanged()||S.levels.some(editedLevel))}
 function saveState(){
   const b=$('#save'), d=dirty();
-  b.disabled=!S.json||S.saving;
+  b.disabled=!S.json||S.saving; $('#apply').disabled=!S.json||S.applying;
   $('#undo').disabled=!hist.undo.length; $('#redo').disabled=!hist.redo.length;
-  $('#status').textContent=!S.json?'':S.saving?'Saving…':(S.src.name+(S.src.name!==editedName(S.src.name)?' → saves to '+(S.outHandle?S.outHandle.name:editedName(S.src.name)):'')+(d?' • unsaved changes':S.saved?' • '+S.saved:''));
+  $('#status').textContent=!S.json?'':S.saving?'Saving…':S.applying?'Applying the map to the simulator…':(S.src.name+(S.src.name!==editedName(S.src.name)?' → saves to '+(S.outHandle?S.outHandle.name:editedName(S.src.name)):'')+(d?' • unsaved changes':S.saved?' • '+S.saved:'')+(S.applied?' • '+S.applied:''));
 }
 // Write the current graph back into the loaded JSON (level order, poses, branches, added and removed nodes).
 function applyEdits(){
@@ -1715,7 +1945,7 @@ function applyEdits(){
     for(const id of Object.keys(g)) if(!L.byId.has(id)) delete g[id];
     for(const n of L.list){
       const o=g[n.id]||(g[n.id]={actions:{values:[]},branches:[],locationName:'',nodeDisplayName:n.id,pose:{x:n.x,y:n.y,z:n.z??0}});
-      o.pose.x=n.x; o.pose.y=n.y;
+      o.pose.x=n.x; o.pose.y=n.y; o.locationName=n.poi;
       const nb=L.adj.get(n).map(m=>m.id), br=(o.branches||[]).filter(b=>L.byId.has(b)?nb.includes(b):S.levels.some(l=>l.byId.has(b)));
       for(const id of nb) if(!br.includes(id)) br.push(id);
       o.branches=br;
@@ -1723,7 +1953,7 @@ function applyEdits(){
   }
 }
 function commitEdits(){
-  for(const L of S.levels){for(const n of L.list){n.ox=n.x;n.oy=n.y;n.added=false} L.orig=L.edges.map(e=>[...e]); L.origList=[...L.list]}
+  for(const L of S.levels){for(const n of L.list){n.ox=n.x;n.oy=n.y;n.opoi=n.poi;n.added=false} L.orig=L.edges.map(e=>[...e]); L.origList=[...L.list]}
   S.levels.orig=[...S.levels];
 }
 async function save(){
@@ -1747,11 +1977,31 @@ async function save(){
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     }
     commitEdits();
+    if(src.kind==='server') refreshMaps();   // the map selector lists the new *_edited.json
     S.error=''; S.saved=(src.kind==='server'||S.outHandle?'saved to ':'downloaded ')+(S.outHandle?S.outHandle.name:out)+' at '+new Date().toLocaleTimeString();
   }catch(err){
     if(err.name!=='AbortError') S.error='Save failed: '+err.message;
   }
   S.saving=false; side(); draw();
+}
+// Apply map: the simulator (server) takes the map as it is in the editor now, edits included, saved or not, through
+// the same map import as opening a file (sendNavGraph; api.js). That resets the simulation (robots, jobs, obstacles:
+// their positions and routes may not fit the new map), so it asks first. Save and Apply are separate: Save only
+// writes the file, Apply only changes the simulator. Success is shown only once the server has taken the map; if it
+// refuses it, it keeps the map it had and the reason is shown.
+function sendNavGraph(text){return Promise.resolve({success:false,failureCode:0,failureMessage:'No simulator server: open the page from the server (npm start).'})}
+async function applyMap(){
+  if(!S.json||S.applying||S.saving) return;
+  let text;
+  try{applyEdits();text=JSON.stringify(S.json);parseNavGraph(JSON.parse(text))}   // the map exactly as it will be sent, read back as a check
+  catch(err){S.error='Cannot apply the map: '+err.message;side();return}
+  if(!confirm('Apply this map to the simulator?\n\nThe simulator will use the map as it is here now'+(dirty()?' (with your unsaved edits)':'')+'.\n\nThis resets the simulation: every robot, job and obstacle is removed, because their positions and routes may not fit the new map.')) return;
+  S.applying=true; S.error=''; saveState();
+  const res=await sendNavGraph(text);
+  S.applying=false;
+  if(res.success){S.applied='applied to the simulator at '+new Date().toLocaleTimeString();S.robot=null;S.picking=null;S.placing=false;S.placingObs=false}
+  else{S.applied='';setPanel(true);S.error=`The simulator did not take the map: ${res.failureMessage}${res.failureCode!=null?` [${res.failureCode}]`:''}. It still uses the map it had.`}
+  side(); draw();
 }
 async function autoLoad(){
   if(!/^https?:$/.test(location.protocol)) return;
@@ -1768,6 +2018,51 @@ async function autoLoad(){
   }catch(err){S.error=err.message;side()}
 }
 
+// Map selector (top bar): the maps in the server's data/ folder (map:list). Picking one loads it the way the page
+// loads its first map (GET /<file>) and has the simulator take it through the same import as Open map and Apply map
+// (sendNavGraph). That resets the simulation, so it asks first. The page shows the new map only once the server has
+// taken it: a file that cannot be read, is not a nav graph or is refused leaves the page and the simulator as they were.
+const showMapText=loadText;   // the page's own loader (api.js swaps loadText for one that also sends the map)
+const MAPS={list:null,err:'',busy:false};
+function listMaps(){return Promise.resolve({success:false,failureCode:0,failureMessage:'No simulator server: open the page from the server (npm start).'})}
+function refreshMaps(){
+  return listMaps().then(res=>{MAPS.list=res.success?(res.data&&res.data.maps)||[]:null;MAPS.err=res.success?'':`${res.failureMessage} [${res.failureCode}]`;mapsUI()});
+}
+function mapsUI(){
+  const s=$('#mapsel'), list=MAPS.list||[], cur=S.json&&S.src&&S.src.kind==='server'&&list.some(m=>m.name===S.src.name)?S.src.name:'';
+  const head=MAPS.busy?'Loading map…':!MAPS.list?(MAPS.err?'Maps unavailable':'Maps…'):!list.length?'No maps on the server'
+    :!S.json?'Choose a map…':cur?null:S.src.name+' (opened file)';
+  const opts=head?[new Option(head,'',true,true)]:[];
+  if(head) opts[0].disabled=true;
+  for(const m of list) opts.push(new Option(m.name.replace(/\.json$/i,''),m.name));
+  s.replaceChildren(...opts); s.value=head?'':cur;
+  s.disabled=MAPS.busy||!list.length;
+  s.title=MAPS.err?`Maps unavailable (map:list): ${MAPS.err}`:!list.length&&MAPS.list?'There is no .json map in the server\'s data folder.'
+    :`Map: ${cur||head}. Pick another to switch the simulator to it (starts a fresh simulation).`;
+}
+async function switchMap(name){
+  $('#mapsel').blur();   // so the arrow keys drive (Teleop) instead of changing the map
+  if(!name||MAPS.busy||S.saving||S.applying){mapsUI();return}
+  if(!confirm(`Switch the simulator to ${name}?\n\nThis starts a fresh simulation: every robot, job and obstacle is removed.`
+    +(dirty()?`\n\nYour unsaved edits to ${S.src.name} will be lost.`:''))){mapsUI();return}
+  MAPS.busy=true; mapsUI();
+  let text, err='';
+  try{
+    const r=await fetch(encodeURIComponent(name),{cache:'no-store'});
+    if(!r.ok) throw new Error(`it could not be read (${r.status})`);
+    text=await r.text();
+    try{parseNavGraph(JSON.parse(text))}catch(e){throw new Error(e instanceof SyntaxError?'it is not valid JSON':e.message)}   // the check Open map does
+    const res=await sendNavGraph(text);
+    if(!res.success) throw new Error(`the simulator did not take it: ${res.failureMessage}${res.failureCode!=null?` [${res.failureCode}]`:''}`);
+  }catch(e){err=String(e.message||e).replace(/\.+$/,'')}
+  MAPS.busy=false;
+  if(err){S.error=`Cannot switch to ${name}: ${err}. Nothing changed${S.json?`: the simulator still uses ${S.src.name}`:''}.`;setPanel(true);mapsUI();side();return}
+  showMapText(text,{kind:'server',name});   // the same reset as opening a file; robots and jobs are already gone on the server
+  S.applied='loaded on the simulator at '+new Date().toLocaleTimeString(); side();
+}
+$('#mapsel').onchange=e=>switchMap(e.target.value);
+mapsUI();
+
 const fi=$('#file');
 $('#open').onclick=$('#open2').onclick=async()=>{
   if(!window.showOpenFilePicker) return fi.click();
@@ -1778,6 +2073,7 @@ $('#open').onclick=$('#open2').onclick=async()=>{
 };
 fi.onchange=()=>{if(fi.files[0])load(fi.files[0]);fi.value=''};
 $('#save').onclick=save;
+$('#apply').onclick=applyMap;
 $('#undo').onclick=undo; $('#redo').onclick=redo;
 addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(S.placing||S.placingObs||S.picking)){S.placing=false;S.placingObs=false;S.picking=null;S.ghost=null;S.obsGhost=null;side();draw();return}

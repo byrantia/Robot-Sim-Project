@@ -1,14 +1,40 @@
 // Connects the nav graph viewer to the Socket.IO API. Loaded after the viewer's own script, so it can reach
 // the viewer's globals (S, side, draw, el, assignTask, stopRobot, addRobot, loadText ...) and swap in server calls.
 (() => {//iife means auto start when run
-  const socket = io(); //html alr call this lib so can use is in src = ...
+  const socket = io({ auth: { client: 'dashboard' } }); // the name the server's API trace shows for this page
   let net = 'connecting', mapMsg = '', simState = 'running';
 
+  // API console (the Drive tab's Faults callout). The server traces every command any client sends and its reply
+  // (api:trace, to clients that subscribe): that is the record, for this page's commands too, so none shows twice.
+  // The page logs only what never got a reply from the server (not connected, no reply in time), as page-side. With a
+  // server that does not trace (traceOn false), it logs what it sends itself, as before.
+  // A command sent while the subscription is being set up waits for it, so the page knows whether to log it itself.
+  let traceOn = false, subscribing = null;
+  const mine = new Set();   // this page's connection ids (a new one after each reconnect)
+  const subscribe = () => { subscribing = new Promise((done) => socket.timeout(5000).emit('api:trace:subscribe', {}, (err, res) => {
+    subscribing = null; done();
+    if (err || !res || !res.success) return;
+    traceOn = true; mine.add(res.data.clientID);
+    // what the page logged itself before this (the map import at page load) is in the server's history: drop the copy
+    for (let i = apiLog.length - 1; i >= 0; i--) if (apiLog[i].source === untraced) apiLog.splice(i, 1); apiLogChanged();
+    for (const t of res.data.history) apiLogTrace(t, mine.has(t.client && t.client.id));
+  })); };
+  socket.on('api:trace', (t) => apiLogTrace(t, mine.has(t.client && t.client.id)));
+  socket.on('disconnect', () => { traceOn = false; });
+  const pageSide = { label: 'this page', own: true, local: true }, untraced = { label: 'this page', own: true };
+
   // send a command and wait for its reply (the Socket.IO acknowledgement)
-  const call = (event, payload = {}) => new Promise((resolve) => {
-    if (!socket.connected) return resolve({ success: false, failureCode: 0, failureMessage: 'Not connected to the server.' });
+  const call = (event, payload = {}) => (subscribing ? subscribing.then(() => send(event, payload)) : send(event, payload));
+  const send = (event, payload) => new Promise((resolve) => {
+    const t0 = performance.now(), entry = traceOn || !socket.connected ? null : apiLogStart(event, payload, untraced);   // a server that does not trace
+    const done = (reply, note) => {
+      const e = entry || (note ? apiLogStart(event, payload, pageSide) : null);   // traced by the server unless it got no reply
+      if (e) apiLogEnd(e, reply, note === 'not sent' ? null : Math.round(performance.now() - t0), note);
+      resolve(reply);
+    };
+    if (!socket.connected) return done({ success: false, failureCode: 0, failureMessage: 'Not connected to the server.' }, 'not sent');
     socket.timeout(5000).emit(event, payload, (err, reply) =>
-      resolve(err ? { success: false, failureCode: 0, failureMessage: 'No reply from the server.' } : reply));
+      err ? done({ success: false, failureCode: 0, failureMessage: 'No reply from the server.' }, 'no reply within 5 s') : done(reply));
   });
   window.robotApi = { socket, call };//global obj so everyone can access
 
@@ -50,7 +76,7 @@
   };
 
   socket.on('connect', () => {
-    net = 'connected'; note();
+    net = 'connected'; note(); subscribe(); refreshMaps();
     call('teleop:get').then((res) => { if (res.success) teleop(res.data.enabled); });   // re-sync after a reconnect too
   });
   socket.on('disconnect', () => { net = 'offline'; note(); });
@@ -89,8 +115,17 @@
     if (!t) { t = taskFrom(res.data); S.tasks.push(t); }
     side(); draw();
   };
-  const _stop = stopRobot;
-  stopRobot = function (r) { call('robot:emergency-stop', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); _stop(r); };
+  // E-stop: robot:emergency-stop. The page changes nothing itself: the robot (Error) and its job (Failed) change from
+  // what the server sends before it replies (robot:update, task:update). If it fails, the error shows and nothing
+  // changes. A click while one is on its way sends nothing more and gets that one's reply; once it is answered, the
+  // next click sends a new one. Resolves with the reply, so Delete can wait for it.
+  const estops = new Map();   // robotID -> the robot:emergency-stop on its way
+  stopRobot = function (r) {
+    const id = r.robotID;
+    if (estops.has(id)) return estops.get(id);
+    const p = call('robot:emergency-stop', { robotID: id }).then((res) => { estops.delete(id); if (!res.success) fail(r, res); else { refresh(); draw(); } return res; });
+    estops.set(id, p); return p;
+  };
   // Stop is a pause (robot:stop) until Resume (robot:start); Cancel task is task:cancel. The server holds the robot meanwhile.
   pauseRobot = function (r) { call('robot:stop', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
   resumeRobot = function (r) { call('robot:start', { robotID: r.robotID }).then((res) => { if (!res.success) fail(r, res); }); };
@@ -99,6 +134,10 @@
     const why = t.status === 'Queued' && t.note ? { reason: t.note, failureCode: /no route/i.test(t.note) ? 2003 : undefined } : {};
     call('task:cancel', { taskID: t.taskID, ...why }).then((res) => { if (!res.success) fail(r, res); });
   };
+
+  // Go To (Drive tab): the places from location:list, then robot:goto (the server makes the job and starts it).
+  listLocations = () => call('location:list');
+  gotoLocation = (r, location, level) => call('robot:goto', { robotID: r.robotID, location, level });
 
   // Adding a robot on the map also creates it on the server, which assigns the real ID.
   const _add = addRobot;
@@ -115,13 +154,22 @@
     });
     return r;
   };
-  // Deleting a robot also deletes it on the server (an emergency stop first if it is on a job).
-  const _del = deleteRobot;
+  // Deleting a robot deletes it on the server: first an emergency stop if it is on a job or a move (the server will not
+  // delete a robot with a job), then robot:delete. It leaves the page only once the server has deleted it (its
+  // robots:snapshot and task:removed come first; _del then tidies up the page). If the E-stop fails, it is not deleted;
+  // if the delete fails, it stays, with the error. While a delete is on its way (r.deleting) more clicks send nothing.
+  const _del = deleteRobot, deletes = new Map();   // robotID -> the delete on its way
   deleteRobot = function (r) {
-    const id = r.robotID, busy = taskOf(r) || r.activeMove;
-    (busy ? call('robot:emergency-stop', { robotID: id }) : Promise.resolve()).then(() => call('robot:delete', { robotID: id }))
-      .then((res) => { if (!res.success) { fail(r, res); call('robot:list').then((l) => l.success && sync(l.data)); } });
-    _del(r);
+    const id = r.robotID;
+    if (deletes.has(id)) return deletes.get(id);
+    r.deleting = true;
+    const p = (async () => {
+      if (r.activeTask || r.activeMove) { const s = await stopRobot(r); if (!s.success) return s; }   // stopRobot shows its error
+      const res = await call('robot:delete', { robotID: id });
+      if (res.success) _del(r); else fail(r, res);
+      return res;
+    })().finally(() => { deletes.delete(id); r.deleting = false; refresh(); draw(); });
+    deletes.set(id, p); refresh(); return p;
   };
   // Dragging a robot moves it on the server too (robot:localize). A robot on a task cannot be moved: it snaps back.
   robotMoved = function (r) {
@@ -153,6 +201,13 @@
   // Settings changed in the panel go to the server (robot:configure).
   robotChanged = function (r, fields) {
     call('robot:configure', { robotID: r.robotID, fields }).then((res) => { if (!res.success) fail(r, res); });
+  };
+  // Heading (Hardware settings): robot:configure orientation. The page's heading changes only from the server's reply
+  // (and its robot:update); if it is refused, the error shows and the box goes back to the robot's real heading.
+  robotHeading = function (r, deg) {
+    return call('robot:configure', { robotID: r.robotID, fields: { orientation: deg } }).then((res) => {
+      if (res.success) { r.orientation = res.data.orientation; refresh(); draw(); } else fail(r, res);   // fail() redraws the panel
+    });
   };
   // Faults set in the panel go to the server (robot:fault); its robot:update brings the result back.
   robotFault = function (r, type, value) {
@@ -209,13 +264,23 @@
   };
 
   // The nav graph is also sent to the server (the one HTTP endpoint in the draft); the server resets robots and tasks.
+  // Resolves with the server's reply (or why there was none), so Apply map can wait for it; it is in the API console too.
   const sendMap = (text) => {
     note('sending nav graph…');
-    fetch('/api/map/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text })
+    const entry = traceOn ? null : apiLogStart('POST /api/map/import', { bytes: text.length }, untraced), t0 = performance.now();
+    const done = (res, note2) => {   // the server traces the import itself; the page logs only a failure to reach it
+      const e = entry || (note2 ? apiLogStart('POST /api/map/import', { bytes: text.length }, pageSide) : null);
+      if (e) apiLogEnd(e, res, Math.round(performance.now() - t0), note2);
+      return res;
+    };
+    return fetch('/api/map/import', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: text })
       .then((r) => r.json())
-      .then((res) => note(res.success ? 'nav graph loaded on the server' : `server rejected the nav graph (${res.failureCode}): ${res.failureMessage}`))
-      .catch(() => note('cannot reach the server'));
+      .then((res) => { if (res.success) GOTO.list = null;   // Go To fetches the new map's places
+        note(res.success ? 'nav graph loaded on the server' : `server rejected the nav graph (${res.failureCode}): ${res.failureMessage}`); return done(res); })
+      .catch(() => { note('cannot reach the server'); return done({ success: false, failureCode: 0, failureMessage: 'Cannot reach the server.' }, 'no reply'); });
   };
+  sendNavGraph = sendMap;   // Apply map (edit mode), the map selector
+  listMaps = () => call('map:list');   // the map selector
   const _load = loadText;
   loadText = function (text, src) { _load(text, src); if (!S.error) sendMap(text); };
   if (S.levels.length && S.json) sendMap(JSON.stringify(S.json));   // the page may have auto-loaded before this script ran
