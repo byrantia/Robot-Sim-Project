@@ -346,7 +346,7 @@ console.log(await importReply.json());
 
 ---
 
-## 5. Additional monitoring API introduced in Version 17
+## 5. Additional monitoring API introduced
 
 These are **not new robot-control commands**. They allow a dashboard/debugger to see commands from external Socket.IO clients.
 
@@ -446,37 +446,6 @@ These handlers explicitly return failure code **`1006`** rather than performing 
 - `robot:return-to-dock` — not built; use `robot:goto` to a valid charging POI if appropriate.
 - `test:list`, `test:run`, `test:get` — not built and outside the approved Version 1 testing scope.
 
-The implemented `sim:start` event exists, even though it is not mandatory in the user's Version 1 requirements.
 
----
 
-## 9. Existing test scripts and safe verification
 
-In Version 19, the simulator's `test_api/` directory has 33 original one-event scripts, plus the tracing test `api_trace_test_34_35_36.js` covering the three trace-related events. You can run one script at a time after starting the server and creating the necessary test state.
-
-```bash
-npm install
-npm start
-# In a second terminal, with the appropriate map/robot prepared:
-node test_api/robot_goto_24.js
-node test_api/api_trace_test_34_35_36.js
-```
-
-Run `npm test` for the project's automated suite. Some tests in `test_api/` intentionally alter robot state, add faults or obstacles, pause the simulation, etc.; they are not all safe to run indiscriminately against an important active test session. Always review each test's editable input values before running it.
-
-**Connection shortcut:** see the accompanying `Robot_Simulator_API_Quick_Test_v19.js` to test an arbitrary implemented command by editing only `EVENT` and `PAYLOAD`. It defaults to the read-only `map:list` event.
-
----
-
-## 10. Design boundaries / future enhancements
-
-- **Map:** NavGraph JSON, current map loaded into server memory.
-- **Robot state:** Live in-memory simulation; browser refresh/active-map changes intentionally reset in this project.
-- **`robots:snapshot`:** An event that sends current robots, **not** a save-to-disk snapshot function.
-- **Job queue:** The engine permits multiple **Queued** task records, but each robot runs only one active job at a time. It does **not** implement automatic task queue scheduling for Version 1.
-- **Charging/errors:** Exposed via `robot:get` / `robot:status` / `task:get` / collision events rather than consolidated specialised endpoints.
-- **Manufacturer SDKs:** Features intentionally generalised; event names are not guaranteed to match a real Pudu or OrionStar SDK.
-- **Known pause bug:** See Section 3's note about paused Teleop moves, pending correction in Version 19.
-- **Access control:** Command and trace interfaces are for trusted local development; no production authentication system is present.
-
-**Source of truth:** if an API changes after Version 19, update this guide and its tests from the actual `server.js` handlers and `src/engine.js` implementations. Do not rely on the older Version 12 guide for current `robot:configure` or tracing behaviour.
