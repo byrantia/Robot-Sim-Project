@@ -1,5 +1,6 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { Engine } = require('../src/engine');
+const { teleopOn } = require('./helpers');   // Teleop ON: these tests drive robots with robot:move
 const { parseNavGraph } = require('../src/navgraph');
 const { SAFE_DIST } = require('../src/traffic');
 
@@ -10,7 +11,7 @@ const nav = () => parseNavGraph({ graphs: { L1: {
   E: { pose: { x: 10, y: 0 }, locationName: 'East', branches: ['X'] },
   S: { pose: { x: 0, y: -10 }, branches: ['X'] }, N: { pose: { x: 0, y: 10 }, locationName: 'North', branches: ['X'] } } } });
 const setup = () => {
-  const e = new Engine(); e.setNav(nav());
+  const e = teleopOn(new Engine()); e.setNav(nav());
   const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 } }).data.robotID;
   return { e, id };
 };
@@ -283,7 +284,7 @@ const FLOORS = () => parseNavGraph({ graphs: {
   liftConfig: { lifts: [{ id: 'X', details: [{ mapName: 'L1', liftPoint: 'K1' }, { mapName: 'L2', liftPoint: 'K2' }] }] } });
 const WALL_L2 = { free: (x, y, rad) => !(y - rad < 2 && x + rad > 2 && x - rad < 3) };   // a wall across y = 0 on L2, x 2..3
 const floors = (wall = true) => {
-  const e = new Engine(), nav = FLOORS(); if (wall) nav.occupancy.L2 = WALL_L2; e.setNav(nav);
+  const e = teleopOn(new Engine()), nav = FLOORS(); if (wall) nav.occupancy.L2 = WALL_L2; e.setNav(nav);
   const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 } }).data.robotID;
   return { e, id, ev: events(e) };
 };

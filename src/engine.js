@@ -40,6 +40,7 @@ class Engine extends EventEmitter {
     this.robotSeq = 0; this.taskSeq = 0;
     this.traffic = new TrafficManager(); this.trafficSeq = 0;   // multi-robot path reservations (see traffic.js)
     this.broken = new Map();   // robotID -> { state, status }: a fault stops it (Error); what it was doing before
+    this.teleop = false;       // Teleop (simulator-wide): robot:move is accepted only while it is ON. Starts OFF.
   }
   snapshot() { return [...this.robots.values()].map(clone); }
   taskList() { return [...this.tasks.values()].map(clone); }
@@ -63,55 +64,24 @@ class Engine extends EventEmitter {
     this.nav = nav; this.obstacles.clear(); this.obstacleSeq = 0;
     this.reset(true); this._pushObstacles(); this.emit('map:loaded', nav.summary());
   }
-  // An edited version of the same map (saved in the dashboard): unlike setNav nothing is reset. Robots stay where they
-  // are with their jobs, settings and faults, and obstacles stay. Every robot on a job plans its route again on the
-  // new map from where it is and carries on; if its destination is gone or there is no route to it any more, the job
-  // fails (the robot stays where it is). Queued jobs whose destination is gone fail too. Levels may be reordered (z
-  // follows); a level that a robot is on must still be there, or the new map is refused and the old one kept.
-  // (A robot riding a lift, carrying out a robot:move, or lost with a map switch fault keeps its route.)
-  updateNav(nav) {
-    if (!this.nav) { this.setNav(nav); return ok(nav.summary()); }
-    const gone = [...this.robots.values()].filter((r) => r.level && !nav.levels[r.level]);
-    if (gone.length) return fail(C.INVALID, `${gone.map((r) => r.robotID).join(', ')} ${gone.length > 1 ? 'are' : 'is'} on a level that is not on the new map: ${[...new Set(gone.map((r) => r.level))].join(', ')}.`);
-    this.nav = nav;
-    for (const [id, o] of [...this.obstacles]) { if (!nav.levels[o.level]) this.obstacles.delete(id); else o.z = this._z(o.level); }
-    for (const s of this.starts.values()) if (nav.levels[s.level]) s.position.z = this._z(s.level);
-    const has = (level, node) => !!(nav.graph[level] && nav.graph[level].nodes.has(node));
-    const failJob = (t, why) => {
-      Object.assign(t, { status: 'Failed', endedAt: this.now(), outcome: `Not reached. The map was updated and ${why}.`, note: null,
-        error: { failureCode: C.NO_ROUTE, failureMessage: `Map updated: ${why}.` } });
-      this._pushTask(t);
-    };
-    for (const r of this.robots.values()) {
-      r.position.z = this._z(r.level) ?? r.position.z;
-      const m = this.motion.get(r.robotID), t = r.activeTask && this.tasks.get(r.activeTask);
-      if (m) m.claim = null;
-      if (!t || !m || m.idleIn !== undefined || m.move || m.lift != null || m.lost) { for (const q of r.route) q.z = this._z(q.level) ?? q.z; continue; }
-      t.z = this._z(t.level);
-      const plan = has(t.level, t.node) ? planRoute(nav, { level: r.level, x: r.position.x, y: r.position.y }, { level: t.level, node: t.node }, t.lift)
-        : { error: 'its destination is no longer on the map' };
-      if (plan.error) {
-        failJob(t, plan.error === 'its destination is no longer on the map' ? plan.error : 'there is no route to its destination any more');
-        Object.assign(r, { activeTask: null, route: [], routeIndex: 0, routeProgress: 0, blockedBy: [], stopped: false, mapLevel: null });
-        this.motion.delete(r.robotID);
-        this._setState(r, r.state === 'Offline' ? 'Offline' : this._rest(r), null);
-        continue;
-      }
-      t.steps = plan.steps; t.note = 'The map was updated: route planned again on the new map.';
-      Object.assign(r, { route: plan.route.map((q) => ({ ...q, z: this._z(q.level) })), routeIndex: 0, blockedBy: [] });
-      Object.assign(m, { travelled: 0, total: routeLength(r), avoid: null, traffic: null, evade: null,
-        planned: [{ level: r.level, x: r.position.x, y: r.position.y }, ...r.route] });
-      if (['Waiting', 'Stuck'].includes(r.state) && !r.stopped && !m.crash && !this.broken.has(r.robotID)) { r.state = 'Moving'; t.status = 'Running'; }
-      this._pushTask(t);
-    }
-    for (const t of this.tasks.values()) {
-      if (t.status === 'Queued' && !has(t.level, t.node)) failJob(t, 'its destination is no longer on the map');
-      else t.z = this._z(t.level);
-    }
-    this._pushObstacles(); this.emit('robots:snapshot', this.snapshot()); this.emit('map:loaded', nav.summary());
-    return ok(nav.summary());
-  }
   getMap() { return this.nav ? ok(this.nav.summary()) : fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.'); }
+  // location:list { level? }: the places a robot can be sent to by name: points of interest and charging places (an
+  // unnamed charging place is listed under its node id), in level order.
+  listLocations(p) {
+    if (!this.nav) return fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.');
+    if (p.level !== undefined && !this.nav.levelNames.includes(p.level)) return fail(C.INVALID, `No level "${p.level}" on the map.`);
+    const places = new Map();   // "level node" -> location
+    for (const q of this.nav.pois) places.set(`${q.level} ${q.node}`, { name: q.name, level: q.level, nodeID: q.node, x: q.x, y: q.y, charger: false });
+    for (const c of this.nav.chargers) {
+      const k = `${c.level} ${c.node}`;
+      if (places.has(k)) places.get(k).charger = true;
+      else places.set(k, { name: c.name, level: c.level, nodeID: c.node, x: c.x, y: c.y, charger: true });
+    }
+    const order = this.nav.levelNames;
+    const locations = [...places.values()].filter((l) => p.level === undefined || l.level === p.level)
+      .sort((a, b) => order.indexOf(a.level) - order.indexOf(b.level));
+    return ok({ locations });
+  }
   // The dashboard reordered its levels: z (the level number) follows the new order for robots, start points and tasks.
   setLevelOrder(p) {
     if (!this.nav) return fail(C.NO_NAV_GRAPH, 'No nav graph imported yet.');
@@ -179,9 +149,10 @@ class Engine extends EventEmitter {
     const [r, e] = this._find(p); if (e) return e;
     const f = p.fields;
     if (!f || typeof f !== 'object') return fail(C.INVALID, 'fields is required.');
-    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour', 'runtime', 'battery'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
+    for (const k of Object.keys(f)) if (!['name', 'speed', 'sensorRange', 'maxDetour', 'runtime', 'battery', 'orientation'].includes(k)) return fail(C.INVALID, `Cannot change "${k}".`);
     const bat = this._badBattery(f); if (bat) return bat;
     if (f.battery !== undefined && r.state === 'Offline') return this._offlineFail(r);
+    if (f.orientation !== undefined) { const no = this._badHeading(r, f.orientation); if (no) return no; }
     const bad = this._badSensing(f); if (bad) return bad;
     if (f.name !== undefined && (typeof f.name !== 'string' || !f.name.trim())) return fail(C.INVALID, 'name must be non-empty text.');
     if (f.speed !== undefined && !(isNum(f.speed) && f.speed > 0)) return fail(C.INVALID, 'speed must be a number above 0.');
@@ -190,9 +161,22 @@ class Engine extends EventEmitter {
     if (f.sensorRange !== undefined) r.sensorRange = f.sensorRange;
     if (f.maxDetour !== undefined) r.maxDetour = f.maxDetour;
     if (f.runtime !== undefined) r.runtime = parseDuration(f.runtime);
+    // turned on the spot: only its heading changes (not its position, its start point or its state)
+    if (f.orientation !== undefined) r.orientation = norm(f.orientation % 360);
     if (f.battery !== undefined) { r.battery = f.battery; if (r.battery <= 0) { this._offline(r); return ok(clone(r)); } }
     this._pushRobot(r);
     return ok(clone(r));
+  }
+  // Heading set by hand (robot:configure orientation, degrees; kept as -180 to 180 like every heading): only while the
+  // robot stands still and is free (Idle, Charging, or Completed: just arrived, as task:assign allows). On a job the route sets its heading, robot:move turns it, and after an emergency
+  // stop (Error), a collision or a breakdown it must be cleared first.
+  _badHeading(r, deg) {
+    if (!isNum(deg)) return fail(C.INVALID, 'orientation must be a number of degrees.');
+    if (r.state === 'Offline') return this._offlineFail(r);
+    if (r.activeTask) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} has ${r.activeTask}: its heading follows the route. Cancel the job or let it finish first.`);
+    if (r.activeMove) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is carrying out robot:move. Stop it first.`);
+    if (!['Idle', 'Charging', 'Completed'].includes(r.state)) return fail(C.ROBOT_UNAVAILABLE, `${r.robotID} is ${r.state}: its heading can only be set while it stands still with no job (Idle, Charging or Completed).`);
+    return null;
   }
   _badSensing(f) {
     if (f.sensorRange !== undefined && !(isNum(f.sensorRange) && f.sensorRange > 0)) return fail(C.INVALID, 'sensorRange must be a number above 0.');
@@ -575,6 +559,18 @@ class Engine extends EventEmitter {
     this._pushTask(t); this._pushRobot(r);
     return ok(clone(t));
   }
+  // robot:goto { robotID, location, level?, lift? }: task:assign then robot:navigate in one call. Bad input fails before
+  // a job is made. If the robot cannot start it (no route, busy ...) the job is cancelled with that failure as its
+  // reason, so no Queued job is left behind, and the failure is returned.
+  gotoLocation(p) {
+    const [r, e] = this._find(p); if (e) return e;
+    if (typeof p.location !== 'string' || !p.location.trim()) return fail(C.INVALID, 'location is required.');
+    const job = this.assignTask({ destination: p.location, level: p.level, lift: p.lift, robotID: r.robotID });
+    if (!job.success) return job;
+    const res = this.navigateRobot({ robotID: r.robotID, taskID: job.data.taskID });
+    if (!res.success) this.cancelTask({ taskID: job.data.taskID, reason: res.failureMessage, failureCode: res.failureCode });
+    return res;
+  }
   // Puts the robot on a planned route for task t; tick() then drives it (turn, drive, lifts, obstacles).
   _startRoute(r, t, route) {
     r.route = route.map((q) => ({ ...q, z: this._z(q.level) })); r.routeIndex = 0; r.routeProgress = 0;
@@ -851,7 +847,21 @@ class Engine extends EventEmitter {
   // It drives at the robot's speed and turns at TURN_RATE over the following ticks (state Moving), then goes Idle.
   // It is not a task: a robot on a task, or in Error, cannot take one. A drive stops STOP_GAP short of an obstacle,
   // and short of a wall on the floor plan; the command then ends early with a collision:event (response stop).
+  // Teleop (teleop:get / teleop:set { enabled }): manual driving with robot:move, for every robot. sim:reset and a new
+  // map leave it as it is. Switching it OFF ends every manual move (a paused one too) the normal way (_endMove), so
+  // the robot rests where it is; robots on a task are not touched. Emits teleop:update when the value changes.
+  getTeleop() { return ok({ enabled: this.teleop }); }
+  setTeleop(p) {
+    if (typeof p.enabled !== 'boolean') return fail(C.INVALID, 'enabled must be true or false.');
+    if (p.enabled === this.teleop) return ok({ enabled: this.teleop });
+    this.teleop = p.enabled;
+    if (!this.teleop) for (const r of this.robots.values()) if (r.activeMove && !r.activeTask) this._endMove(r);
+    this.emit('teleop:update', { enabled: this.teleop });
+    return ok({ enabled: this.teleop });
+  }
   moveRobot(p) {
+    // checked first, so every robot:move while Teleop is OFF (stop and an unknown robot too) gets the same answer
+    if (!this.teleop) return fail(C.TELEOP_OFF, 'Teleop is OFF. robot:move commands are disabled.');
     const [r, e] = this._find(p); if (e) return e;
     const cmd = p.command;
     if (!['forward', 'backward', 'rotate', 'stop'].includes(cmd)) return fail(C.INVALID, 'command must be forward, backward, rotate or stop.');

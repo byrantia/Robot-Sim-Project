@@ -15,22 +15,60 @@
 The page has two modes, switched at the top left: **Test** (robots, obstacles, jobs) and **Edit map** (the map itself).
 A bar over the map always says what a click on the map will do.
 1. Open a map with **Open map**, or put one in `data/` to load it automatically. The top bar shows **● Connected**
-   once the server has it.
+   once the server has it. The **map selector** (between View and Open map) lists the maps in `data/` (`map:list`,
+   edited ones included). Picking one asks first, then the server loads it (`POST /api/map/import`, as Open map and
+   Apply map do) and the simulation starts fresh: robots, jobs and obstacles are removed. The page shows the new map
+   only once the server has taken it; a file that is not valid JSON or not a nav graph, or that the server refuses,
+   changes nothing and the error shows. A page reload still loads the default map (the first in `data/`).
 2. In **Test** mode, press **Add robot** in the top bar, then click on the map. The bar over the map holds its name,
    speed and heading. The server creates it and gives it its ID.
-3. Select the robot in the left panel. In its **Job** tab, choose a destination (and a lift, if it is on another
-   level), then press **Start job**, or use **Pick on map**. The page sends `task:assign`, then `robot:navigate`.
-4. The **Jobs** panel on the right shows every job: status, robot, destination, progress, what it is doing now, and
-   when it started and ended. Active jobs have Pause, Cancel and Locate buttons. You can filter Active or All.
-5. The robot's card has **Pause** / **Resume**, **Cancel** and **E-stop**. Its tabs are **Job**, **Drive**
-   (`robot:move`), **Settings** and **Faults**.
+3. In the **Assign job** panel on the right, choose the robot (or select it in the left panel or on the map), a
+   destination (and a lift, if it is on another level), then press **Start job**, or use **Pick on map**. The page
+   sends `task:assign`, then `robot:navigate`. While the robot is on a job, the panel shows the job and its route.
+   **Places** (every point of interest, with a search box) is under it: click one to find it on the map.
+4. **Job history**, at the bottom of the left panel, lists every job: status, robot, destination, progress, what it is
+   doing now, and when it started and ended. Active jobs have Pause, Cancel and Locate buttons; a Queued job that
+   could not start has Cancel, and keeps the reason. Filter Active or All; the arrow next to the title folds it away.
+   A job that fails to start shows the real reason (for example "No route for robot_1 to …").
+5. Click a robot's card in the left panel (the arrow on it) to open or close its details, right under the card.
+   They have **Pause** / **Resume**, **Cancel** and **E-stop** while it is on a job or a move; while Teleop is ON a
+   manual move has none of these there (use the Drive tab's E-stop and stop). Under them is the **Drive** tab.
+   **Drive** (`robot:move`, for a robot without a job) is an arrow pad: ↑ / ↓ drive 1 m, ⟲ / ⟳
+   turn 90°, and the middle button stops the move. **E-stop** is at its top left. The pad only works while **Teleop**
+   (top right) is ON; then the keyboard drives the selected robot too: hold ↑ / ↓ to drive, ← / → to turn, and let go
+   to stop. Teleop is a server setting for every robot and every client (see [Teleop](#teleop)): with it OFF, every
+   `robot:move` is refused, stop included, and switching it OFF stops every manual move at once. E-stop, Pause /
+   Resume and jobs work either way. Under the pad is **Go To**: pick a floor and a place (from `location:list`) and press **Go now** (`robot:goto`: it
+   makes the job and starts it at once; one job per robot). **Assign job** stays the two-step way (`task:assign`, then
+   `robot:navigate`). Under Go To, two buttons each open a panel beside the robot on the map (on whichever side has
+   room, clear of the Assign job panel; X, Esc or a click elsewhere closes it):
+   - **Hardware settings**: name, speed, sensor range, max detour, heading, path colour and battery (`robot:configure`).
+     The heading is sent when you leave the box or press Enter (`orientation`); the robot turns only when the server
+     accepts it, which it does only while the robot stands still with no job (Idle, Charging or Completed). Otherwise
+     the error shows and the box goes back to its real heading.
+   - **Faults**: the fault controls and **Clear all faults** (`robot:fault`), with the result of the last one; and the
+     **Network / API console**: every command any client sends (see [API trace](#api-trace-who-sent-what)), with its
+     payload, the server's reply (`success`, `failureCode`, `failureMessage`) and how long it took. It keeps the last 200; **Clear logs** only clears the list.
 6. Press **Add obstacle** in the top bar, then click on the map. Add a second robot and send both across the same
    crossing or corridor: one waits (Waiting) and carries on by itself.
-7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo and Save. You can
-   drag levels into a new order. **Esc** goes back to Select & move.
-   **Save** also gives the server the edited map: robots carry on (nothing is reset), and every robot on a job plans
-   its route again on the new map from where it is. The top bar then says "robots now use the new map".
-8. The buttons at the top left and right hide or show the left panel and the Jobs panel.
+7. In **Edit map** mode, the top bar has Select & move, Add node, Connect and Delete, then Undo, Redo, Save and Apply
+   map. You can drag levels into a new order in the level bar. **Esc** goes back to Select & move. A selected node's
+   **Place name** makes it a place (POI) robots can be sent to; empty, it is a waypoint.
+   - **Save** only writes the map to its JSON file (`<name>_edited.json`). The simulator keeps the map it has.
+   - **Apply map** makes the simulator use the map as it is in the editor now, saved or not, through the same map
+     import as opening a file (`POST /api/map/import`). It asks first, because it resets the simulation: every robot,
+     job and obstacle is removed. "Applied to the simulator" shows only once the server has taken it; if it refuses
+     the map (or cannot be reached), the reason shows in the left panel and the simulator keeps the map it had. After
+     that, `map:get`, `location:list`, `robot:goto` and `robot:navigate` use the applied map.
+   - Reloading the page still loads its map file again and resets the simulation, as before.
+8. The button at the top left hides or shows the left panel; the arrow tab in the top right corner of the map hides
+   or shows the Assign job panel.
+9. Levels are in the **level bar** on the right of the map, highest at the top: click one (or use the arrow keys).
+   It shows 4 levels at a time; with more, ▲ / ▼ (or the mouse wheel) scroll it. A small number shows how many
+   robots are on a level. In **Edit map** mode, drag a level up or down in the bar (or Alt+↑ / Alt+↓) to change the
+   order; "Order changed" shows until you Save, and Undo puts it back.
+10. **View** in the top bar (left of Open map) chooses what the map shows: waypoints, place names, robot sensor
+    ranges (Test mode) and the floor plan.
 
 ## Replies (draft 7.5)
 `{ success: true, data }` or `{ success: false, failureCode, failureMessage }`
@@ -41,6 +79,7 @@ A bar over the map always says what a click on the map will do.
 | 1002 / 1003 | Robot / task not found |
 | 1004 | Robot not in the right state (for example it already has a job) |
 | 1006 | Event is in the draft but not built yet |
+| 1008 | Teleop is OFF: `robot:move` is refused |
 | 2002 | Destination is not a point of interest or node on the nav graph |
 | 2003 | No route to the destination |
 | 2004 | No nav graph imported yet |
@@ -56,15 +95,49 @@ These codes are placeholders (`src/protocol.js`).
   With `robotID` the job is reserved for that robot.
 - `robot:navigate { robotID, taskID }` gives a Queued job to the robot: it plans the route (BFS on the nav graph, by
   lift if needed) and starts driving. One active job per robot. No route: 2003, and the job stays Queued.
-- `task:cancel { taskID, reason?, failureCode? }` ends a job (Failed). Without a reason it says "Cancelled (task:cancel)"
-  (3006). With a reason the job keeps it: the dashboard cancels a job that `robot:navigate` could not start and passes
-  the real failure (for example `2003` "No route for robot_1 to …"), so the job shows "Not started: No route …".
-- `POST /api/map/import` loads a new map and clears robots and jobs. With `?keep=1` it loads an **edited version of the
-  same map** instead (what the dashboard's Save sends): robots, jobs and obstacles stay, robots on jobs plan their
-  routes again on it, and a job fails (2003) if its destination is gone or there is no route to it any more. A map
-  without a level that a robot is on is refused (1001), and the old map is kept.
+- `robot:goto { robotID, location, level?, lift? }` does both in one call (`location` is a point of interest name or
+  node id) and replies with the Task, Running. Bad input fails before a job is made (1002, 1001, 2002, 2004). If the
+  robot cannot start it (2003 no route, 1004 busy ...), the job is cancelled with that failure as its reason, so it
+  is Failed ("Not started: ..."), never left Queued, and the reply is the original failure.
+- `task:cancel { taskID, reason?, failureCode? }` ends a job (Failed). Without a reason it says "Cancelled
+  (task:cancel)" (3006). With one, the job keeps it: "Not started: <reason>" for a Queued job, with `failureCode`.
+- `location:list { level? }` gives `{ locations: [{ name, level, nodeID, x, y, charger }] }`: every point of interest
+  and charging place (an unnamed charging place under its node id), in level order. 1001 for an unknown level, 2004
+  with no map.
+- `map:list` gives `{ maps: [{ name, edited }] }`: the `.json` files in `data/`, sorted; `edited` is true for
+  `*_edited.json` (the dashboard's Save).
 - Each job has `createdAt` (task:assign), `startedAt` (robot:navigate) and `endedAt`: when it was Completed or Failed
   (cancelled, emergency stop). The Tasks list shows the end time; hover over a job for the full date and how long it took.
+
+## Teleop
+Manual driving (`robot:move`) is allowed only while Teleop is ON. It is one setting on the server, for every robot and
+every client, and it starts OFF when the server starts (`sim:reset` and loading a map leave it as it is).
+- `teleop:get` gives `{ enabled }`. `teleop:set { enabled: true | false }` changes it and replies `{ enabled }`; anything
+  but true or false fails with 1001. Every client gets `teleop:update { enabled }` when it changes (setting the value it
+  already has sends nothing), and once when it connects.
+- While it is OFF, every `robot:move` (forward, backward, rotate and stop, for any robot) is refused with
+  `{ success: false, failureCode: 1008, failureMessage: "Teleop is OFF. robot:move commands are disabled." }`.
+- Switching it OFF ends every manual move on every robot at once, a paused one too: the robot stays where it is, Idle
+  (or Charging). Switching it ON again does not resume them, and neither does `robot:start`.
+- It does not affect jobs (`task:assign`, `robot:navigate`, `robot:goto`), `robot:stop` / `robot:start` on a job, or
+  `robot:emergency-stop`.
+- The dashboard's Teleop button sends `teleop:set` and shows what the server says. `node test-robot-move.js` checks a
+  running server (`SIM_URL`, default `http://localhost:3000`) from outside.
+
+## API trace (who sent what)
+The server records every command any client sends (the dashboard, a Node script, several clients at once) with its
+payload, the client, the reply it acknowledged and how long it took. It sends the record only to clients that ask for it:
+- `api:trace:subscribe` replies `{ clientID, history }`: this connection's id and the last 200 records (oldest first).
+  From then on the client gets `api:trace` for each command: `{ id, at, ms, client: { id, name }, event, payload, reply }`.
+  `api:trace:unsubscribe` stops it. Neither is itself recorded.
+- `client.name` is the optional `auth: { client: 'my script' }` a client connects with (the dashboard is `dashboard`),
+  otherwise null. The nav graph upload is recorded as `POST /api/map/import` with `{ bytes }` and client name `HTTP`.
+- Fields named like password, token, secret, auth, credential or api key are shown as `[hidden]`; a payload or reply
+  over 64 KB is shown as `{ truncated, bytes }`. The commands and their replies are unchanged.
+- The dashboard's Faults callout (Drive tab) shows the records in its Network/API console, each with who sent it
+  ("this page", the client name and the end of its id, or HTTP). It keeps the last 200, collects them while the callout
+  is closed, and Clear logs empties only the list. A command that never reached the server (not connected, or no reply
+  within 5 s) is shown once, marked page-side.
 
 ## Robot states
 Idle, Moving, Waiting (working out a way past an obstacle or another robot, or in a lift), Stuck (still no way past
@@ -112,7 +185,7 @@ no further than that.
 - `robot:move` stops 1 m short of another robot. A robot coming out of a lift waits in it while the way out is taken.
 
 ## Faults (motor / wheel / sensor / map switch failure)
-`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the robot's **Faults** tab (sent when you let go).
+`robot:fault { robotID, type: 'motor' | 'wheel', severity: 0-100 }`, or the **Motor fault** and **Wheel fault** sliders in the **Faults** callout (the Faults button on the robot's Drive tab; sent when you let go).
 - **1–99 %:** the robot still works, but drives and turns slower: 40 % means 60 % of its speed. Faults multiply, so
   motor 50 % and wheel 50 % means a quarter of its speed.
 - **100 %:** it cannot move.
@@ -148,12 +221,12 @@ no further than that.
 - Every robot has a battery, **100 %** when it is created. **Runs for** is how long a full battery lasts (8 h unless
   you change it). On the page it has four boxes, days, hours, minutes and seconds: scroll the mouse wheel over a box
   (or use the arrow keys, or type a number) to change it, and the line below says how long the battery lasts. It is in
-  the bar over the map when you add a robot, and in the robot's **Settings** tab (sent when you stop scrolling). Over
+  the bar over the map when you add a robot, and in the robot's **Hardware settings** (sent when you stop scrolling). Over
   the API it is `runtime` in `robot:create` / `robot:configure`: seconds, or text such as `1 day`, `1h 30m` or
   `5 mins`.
 - The battery drains steadily over that time while the simulation runs, whatever the robot is doing, except while it
   is Charging. The robot list, the robot's card (with the time left) and a small bar under each robot on the map show
-  it. For testing, the **Battery** slider in Settings (`battery` in `robot:configure`) sets it directly.
+  it. For testing, the **Battery** slider in Hardware settings (`battery` in `robot:configure`) sets it directly.
 - **At 0 %** the robot is **Offline**. It stops where it is, its job ends as Failed (3007, "the battery ran out"), and
   it takes no commands: `robot:navigate`, `robot:move`, `robot:start`, `robot:stop`, `robot:emergency-stop` and
   `robot:fault` are refused. Other robots treat it as parked and go round it.
@@ -165,8 +238,8 @@ no further than that.
 
 ## Moving a robot by hand
 Drag a robot on the map, which sends `robot:localize`.
-- To another level: **Carry to level** in the robot's Settings tab (for a robot without a job). It is put on the
-  nearest node there and the map follows it; then drag it where you want.
+- To another level: the **Level** dropdown in the robot's Drive tab (for a robot without a job, Offline ones too;
+  not while it is moving). It is put on the nearest node there and the map follows it; then drag it where you want.
 - A robot with no job just moves there, and that becomes its start point for `sim:reset`.
 - A robot on a job can be moved while it is Waiting, Stuck or Paused, like pushing it out of the way in real life.
   - It plans its route again from where you drop it, and carries on (a paused robot stays paused until Resume).

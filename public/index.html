@@ -15,12 +15,15 @@ svg{flex:none}
 /* top bar */
 header{display:flex;align-items:center;gap:8px;padding:8px 12px;background:var(--panel);border-bottom:1px solid var(--line);flex-wrap:nowrap;overflow-x:auto}
 header h1{font-size:15px;margin:0 6px 0 2px;font-weight:700;white-space:nowrap}
+header>:not(#status):not(#mapsel):not(.spacer){flex-shrink:0}.seg button{white-space:nowrap}   /* only the status text and the map selector give way */
 .spacer{flex:1 0 8px}
 .tools{display:flex;align-items:center;gap:6px}
 .tools[hidden]{display:none}
 .sep{width:1px;height:22px;background:var(--line);margin:0 2px}
 #status{font-size:12px;color:var(--mute);flex:0 1 auto;min-width:0;max-width:320px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #conn{font-size:12px;white-space:nowrap}
+#mapsel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:6px 8px;min-width:110px;max-width:220px;flex:0 1 auto;text-overflow:ellipsis;cursor:pointer}
+#mapsel:hover:not(:disabled){border-color:var(--accent)}#mapsel:disabled{opacity:.45;cursor:default}
 .netdot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a;margin-right:6px;vertical-align:1px}
 .netdot.bad{background:var(--err)}
 .netdot.wait{background:#d97706}
@@ -39,14 +42,22 @@ button:disabled{opacity:.45;cursor:default}
 .seg button[aria-selected="true"]{background:var(--panel);color:var(--accent);box-shadow:0 1px 3px rgba(0,0,0,.15);font-weight:600}
 .seg.small button{padding:3px 9px;font-size:12px}
 :focus-visible{outline:2px solid var(--accent);outline-offset:2px}
-/* layout: left panel, map, jobs panel */
+/* layout: left panel (tools, job history at the bottom), map, Assign job panel */
 main{flex:1;min-height:0;display:grid;grid-template-columns:310px minmax(0,1fr) 330px}
-main.noside{grid-template-columns:minmax(0,1fr) 330px} main.noside #side{display:none}
-main.nojobs{grid-template-columns:310px minmax(0,1fr)} main.nojobs #jobs{display:none}
-main.noside.nojobs{grid-template-columns:minmax(0,1fr)}
+main.noside{grid-template-columns:minmax(0,1fr) 330px} main.noside #sidebar{display:none}
+main.noassign{grid-template-columns:310px minmax(0,1fr)} main.noassign #assign{display:none}
+main.noside.noassign{grid-template-columns:minmax(0,1fr)}
 aside{overflow-y:auto;overflow-x:hidden;background:var(--panel);padding:12px 14px}
-#side{border-right:1px solid var(--line)}
-#jobs{border-left:1px solid var(--line)}
+#sidebar{border-right:1px solid var(--line);display:flex;flex-direction:column;padding:0;overflow:hidden}
+#side{flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 14px}
+#history{flex:none;max-height:45%;display:flex;flex-direction:column;border-top:1px solid var(--line);background:var(--panel);box-shadow:0 -4px 12px rgba(0,0,0,.08)}
+#history .jhead{padding:8px 14px;margin:0}
+#history .hbody{overflow-y:auto;padding:0 14px 10px}
+#history .htoggle{flex:1;display:flex;align-items:center;gap:6px;border:0;background:transparent;padding:2px 0;font-size:14px;font-weight:650;color:var(--ink);text-align:left}
+#history .emptybox{padding:10px 8px}
+#assign{border-left:1px solid var(--line)}
+.edgetab{position:absolute;right:0;top:12px;width:24px;height:44px;padding:0;border-radius:22px 0 0 22px;border:1px solid var(--accent);border-right:0;display:flex;align-items:center;justify-content:center;z-index:3;color:var(--accent);box-shadow:var(--shadow)}
+.edgetab:hover{background:color-mix(in srgb,var(--accent) 14%,var(--panel))}
 /* sections */
 details.sec{border-bottom:1px solid var(--line);padding:4px 0}
 details.sec>summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--mute);padding:6px 0;list-style:none;display:flex;align-items:center;gap:7px}
@@ -55,15 +66,45 @@ details.sec>summary::-webkit-details-marker{display:none}
 details.sec>summary::after{content:'−'}
 details.sec:not([open])>summary::after{content:'+'}
 .sec-body{padding:2px 0 10px}
-.levels{display:flex;flex-direction:column;gap:6px}
-.level{text-align:left;display:flex;justify-content:space-between;gap:8px;width:100%}
-.level[aria-pressed="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-.level[draggable="true"]{cursor:grab}
-.level.dragging{opacity:.45}
-.level.drop-before{box-shadow:inset 0 3px 0 var(--accent)}
-.level.drop-after{box-shadow:inset 0 -3px 0 var(--accent)}
-.level small,.mute{color:var(--mute)}
+.mute{color:var(--mute)}
 .opt{display:flex;gap:8px;align-items:center;margin:4px 0}
+.dtop{display:flex;justify-content:space-between;align-items:center;margin:4px 0 12px}
+.dpad{display:grid;grid-template-columns:repeat(3,52px);grid-template-rows:repeat(3,52px);gap:6px;justify-content:center}
+.dpad button{padding:0;justify-content:center;border-radius:12px}
+.dpad button svg{width:20px;height:20px}
+.dpad .mid{border-radius:50%;width:40px;height:40px;place-self:center}
+.dinfo{display:flex;justify-content:space-between;align-items:center;gap:8px;margin:12px 0 6px;font-size:12px}
+.dinfo .read{border:1px solid var(--line);border-radius:6px;padding:2px 7px;font-variant-numeric:tabular-nums;white-space:nowrap}
+.menu{position:fixed;z-index:20;min-width:200px;background:var(--panel);border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:8px 12px}
+.menu[hidden]{display:none}
+/* Hardware settings callout (Drive tab): floats over the map beside the robot, its arrow pointing at it */
+.callout{position:fixed;z-index:15;width:300px;display:flex;flex-direction:column;background:var(--panel);border:1px solid var(--line);border-radius:12px;box-shadow:var(--shadow)}
+.callout[hidden]{display:none}
+.callout .chead{display:flex;align-items:center;gap:8px;padding:8px 8px 6px 14px;border-bottom:1px solid var(--line);font-weight:600}
+.callout .chead .mute{font-weight:400;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.callout .chead button{margin-left:auto;padding:4px}
+.callout .cbody{overflow:auto;min-height:0;padding:6px 14px 12px}
+.callout .carrow{position:absolute;width:12px;height:12px;background:var(--panel);border:1px solid var(--line);transform:rotate(45deg)}
+.callout.at-right .carrow{left:-7px;border-top-color:transparent;border-right-color:transparent}
+.callout.at-left .carrow{right:-7px;border-bottom-color:transparent;border-left-color:transparent}
+/* Drive tab: Go To, Hardware settings, Faults (each opens the callout) */
+.ctxrow{display:grid;grid-template-columns:repeat(2,1fr);gap:6px;margin-top:12px}
+.gobox{border-top:1px solid var(--line);margin-top:12px}.gobox>.sub{display:flex;align-items:center;gap:6px}
+.ctxbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:4px;padding:8px 4px;font-size:12px;line-height:1.2;text-align:center;white-space:normal}
+.callout h4{margin:4px 0 6px;font-size:13px}
+.callout .fwho{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+.callout .flast{font-size:12px;margin:8px 0 0}.callout .ok{color:#16a34a}.callout .bad{color:var(--err)}
+.callout .cdet{border-top:1px solid var(--line);margin-top:10px;padding-top:6px}
+.callout .cdet>summary{cursor:pointer;font-weight:600;display:flex;align-items:center;gap:6px}
+.unav{color:var(--mute);font-style:italic}
+pre.raw{max-height:200px;overflow:auto;font:11px/1.4 ui-monospace,Consolas,monospace;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:6px;margin:4px 0;white-space:pre}
+.log{max-height:320px;overflow:auto;display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.logrow{--c:#64748b;border:1px solid var(--line);border-left:3px solid var(--c);border-radius:6px;padding:4px 6px;font-size:12px}
+.logrow.ok{--c:#16a34a}.logrow.fail{--c:#dc2626}.logrow.wait{--c:#d97706}
+.logrow .lh{display:flex;gap:6px;flex-wrap:wrap;align-items:baseline}.logrow .src{font-size:11px;padding:0 5px;border-radius:4px;border:1px solid var(--line);color:var(--mute)}.logrow .src.own{color:var(--accent);border-color:var(--accent)}.logrow .st{color:var(--c)}.logrow .lfail{color:var(--err);margin:2px 0}
+.logrow details>summary{cursor:pointer;color:var(--mute);margin-top:2px}
+.menu h3{margin:0 0 4px;font-size:12px;font-weight:600;color:var(--mute);display:flex;align-items:center;gap:6px}
+.menu .opt{cursor:pointer;margin:6px 0}
 .places{list-style:none;margin:6px 0 0;padding:0;max-height:240px;overflow:auto}
 .places button{border:0;width:100%;text-align:left;padding:4px 6px;border-radius:4px}
 .places button.on{background:var(--bg);color:var(--sel);font-weight:600}
@@ -97,6 +138,10 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .rlist{list-style:none;margin:6px 0;padding:0;display:flex;flex-direction:column;gap:4px}
 .rcard{width:100%;display:flex;align-items:center;gap:8px;text-align:left;padding:7px 8px;border-radius:8px}
 .rcard.on{border-color:var(--sel);box-shadow:inset 3px 0 0 var(--sel)}
+.rcard .chev{display:flex;color:var(--mute);margin-left:-2px}
+.rlist .detail{margin:4px 0 6px}
+.dhead .rid{flex:1;font-size:12px;color:var(--mute);font-family:ui-monospace,Consolas,monospace}
+#assign details.sec{margin-top:14px;border-top:1px solid var(--line);border-bottom:0}
 .rtext{display:flex;flex-direction:column;min-width:0;flex:1}
 .rtext small{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .detail{border:1px solid var(--line);border-radius:10px;padding:10px;margin-top:10px}
@@ -122,8 +167,8 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .jhead h2{font-size:15px;margin:0;flex:1;display:flex;gap:6px;align-items:center}
 .card{border:1px solid var(--line);border-radius:10px;padding:10px;margin:0 0 8px;background:var(--panel)}
 .card.on{border-color:var(--sel)}
-.job{cursor:pointer}
-.job:hover{border-color:var(--accent)}
+.job.open{cursor:pointer}
+.job.open:hover{border-color:var(--accent)}
 .jtop{display:flex;align-items:center;gap:8px}
 .jtop .mute{margin-left:auto;font-size:12px}
 .jmain{display:flex;align-items:center;gap:6px;margin-top:7px;font-weight:600;flex-wrap:wrap}
@@ -137,21 +182,37 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .stage{position:relative;min-height:0;min-width:0}
 canvas{position:absolute;inset:0;width:100%;height:100%;touch-action:none;cursor:grab}
 canvas.drag{cursor:grabbing}
-.banner{position:absolute;top:12px;left:12px;right:12px;margin:0 auto;width:max-content;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100% - 24px);box-sizing:border-box;z-index:2}
+.banner{position:absolute;top:12px;left:12px;right:36px;margin:0 auto;width:max-content;display:flex;align-items:center;gap:10px;flex-wrap:wrap;background:var(--panel);border:1px solid var(--line);border-left:4px solid var(--accent);border-radius:10px;padding:8px 12px;box-shadow:var(--shadow);max-width:calc(100% - 48px);box-sizing:border-box;z-index:2}
 .banner[hidden]{display:none}
 .banner .lead{display:inline-flex;align-items:center;gap:6px;font-weight:600}
 .banner label{display:inline-flex;align-items:center;gap:5px;font-size:12px;color:var(--mute)}
 .banner input{width:76px;padding:3px 6px;border:1px solid var(--line);border-radius:6px;background:var(--bg)}
 .zoom{position:absolute;right:12px;bottom:12px;display:flex;flex-direction:column;gap:6px}
+.lvbar{position:absolute;right:12px;top:50%;transform:translateY(-50%);width:58px;box-sizing:border-box;display:flex;flex-direction:column;gap:4px;padding:6px;background:var(--panel);border:1px solid var(--line);border-radius:14px;box-shadow:var(--shadow);z-index:2}
+.lvbar[hidden]{display:none}
+.lvbar .lvs{display:flex;flex-direction:column;gap:4px;overflow-y:auto;max-height:172px;scrollbar-width:none;scroll-snap-type:y mandatory;overscroll-behavior:contain}
+.lvbar .lvs::-webkit-scrollbar{display:none}
+.lvbar .lv{scroll-snap-align:start}
+.lvbar button{position:relative;flex:none;border:0;background:transparent;border-radius:10px;padding:0 2px;height:40px;display:flex;align-items:center;justify-content:center;font-weight:600;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.lvbar .lv:hover:not([aria-pressed="true"]){background:color-mix(in srgb,var(--accent) 12%,transparent);color:var(--ink)}
+.lvbar .lv[aria-pressed="true"]{background:var(--accent);color:var(--on-accent)}
+.lvbar .arrow{height:32px;color:var(--ink)}
+.lvbar .arrow:disabled{background:var(--bg);color:var(--mute);opacity:.55;cursor:default}
+.lvbar .badge{position:absolute;top:2px;right:2px;min-width:15px;height:15px;padding:0 3px;box-sizing:border-box;border-radius:8px;font-size:10px;line-height:15px;background:var(--poi);color:#0b1220}
+.lvbar.edit .lv{cursor:grab}
+.lvbar .lv.dragging{opacity:.4}
+.lvbar .lv.drop-above{box-shadow:inset 0 3px 0 var(--accent)}
+.lvbar .lv.drop-below{box-shadow:inset 0 -3px 0 var(--accent)}
+.lvbar .lvnote{font-size:10px;line-height:1.2;text-align:center;color:var(--accent)}
 .zoom button{width:36px;height:36px;padding:0;display:flex;align-items:center;justify-content:center}
 .tip{position:absolute;pointer-events:none;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:5px 8px;font-size:12px;display:none;max-width:260px}
 .empty{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;text-align:center;padding:20px;pointer-events:none}
 .empty button,.empty p{pointer-events:auto}
 .empty p{margin:0;max-width:34ch;color:var(--mute)}
 /* narrower screens: icons only in the top bar, then panels below the map */
-@media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}}
-@media (max-width:820px){main,main.noside,main.nojobs{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
-  .stage{order:-1}#side,#jobs{border:0;border-top:1px solid var(--line);max-height:45vh}}
+@media (max-width:1250px){.ibtn .lbl{display:none}.ibtn{padding:6px 8px}#mapsel{max-width:150px}}
+@media (max-width:820px){main,main.noside,main.noassign{grid-template-columns:1fr;grid-template-rows:minmax(50vh,1fr) auto auto}
+  .stage{order:-1}#sidebar,#assign{border:0;border-top:1px solid var(--line);max-height:45vh}}
 </style>
 </head>
 <body>
@@ -177,25 +238,31 @@ canvas.drag{cursor:grabbing}
     <span class="sep"></span>
     <button id="undo" class="ibtn icon" data-icon="undo" disabled title="Undo (Ctrl+Z)" aria-label="Undo"></button>
     <button id="redo" class="ibtn icon" data-icon="redo" disabled title="Redo (Ctrl+Y)" aria-label="Redo"></button>
-    <button id="save" class="ibtn primary" data-icon="save" disabled title="Save the map (Ctrl+S)"><span class="lbl">Save</span></button>
+    <button id="save" class="ibtn primary" data-icon="save" disabled title="Save the map to its JSON file (Ctrl+S). The simulator keeps the map it has: use Apply map for that."><span class="lbl">Save</span></button>
+    <button id="apply" class="ibtn" data-icon="check" disabled title="Apply map: the simulator uses the map as it is here now (saved or not). Resets its robots, jobs and obstacles."><span class="lbl">Apply map</span></button>
   </div>
   <span class="spacer"></span>
   <span id="status" role="status"></span>
   <span id="conn"></span>
+  <button id="viewbtn" class="ibtn" data-icon="eye" aria-haspopup="true" aria-expanded="false" aria-controls="viewmenu" title="What the map shows" disabled><span class="lbl">View</span></button>
+  <select id="mapsel" aria-label="Map" disabled><option>Maps…</option></select>
   <button id="open" class="ibtn" data-icon="open" title="Open a map (nav graph JSON)"><span class="lbl">Open map</span></button>
-  <button id="jobsbtn" class="ibtn icon" data-icon="jobs" aria-expanded="true" aria-controls="jobs" title="Show or hide the jobs panel"></button>
   <input id="file" type="file" accept=".json,application/json" hidden>
 </header>
+<div id="viewmenu" class="menu" role="group" aria-label="Map view" hidden></div>
+<div id="ctxpop" class="callout" role="dialog" aria-label="Robot controls" hidden></div>
 <main>
-  <aside id="side" aria-label="Tools"><p class="mute">Open a map (nav graph JSON) to start.</p></aside>
+  <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
   <div class="stage" id="stage">
     <canvas id="cv" aria-label="Map"></canvas>
     <div class="banner" id="banner" role="status" hidden></div>
     <div class="empty" id="empty"><p>Drop a map (nav graph JSON) here, or choose one.</p><button id="open2" class="primary">Choose file</button></div>
+    <div class="lvbar" id="lvbar" hidden></div>
     <div class="zoom"><button id="zin" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button><button id="zout" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button><button id="fit" aria-label="Fit to screen" title="Fit to screen" data-icon="fit"></button></div>
     <div class="tip" id="tip"></div>
+    <button id="rightbtn" class="edgetab" aria-controls="assign" aria-expanded="true"></button>
   </div>
-  <aside id="jobs" aria-label="Jobs"></aside>
+  <aside id="assign" aria-label="Assign job"></aside>
 </main>
 <script>
 /*PARSE_START*/
@@ -231,7 +298,7 @@ function parseNavGraph(json){
       if(!p||!Number.isFinite(p.x)||!Number.isFinite(p.y)) throw new Error(`Level “${name}”, node “${id}”: pose.x and pose.y must be numbers.`);
       let actions;
       try{actions=parseActions(n.actions)}catch(e){throw new Error(`Level “${name}”, node “${id}”: ${e.message}.`)}
-      const node={id,x:p.x,y:p.y,z:p.z,poi:n.locationName||'',actions,links:0,out:[],ox:p.x,oy:p.y};
+      const node={id,x:p.x,y:p.y,z:p.z,poi:n.locationName||'',opoi:n.locationName||'',actions,links:0,out:[],ox:p.x,oy:p.y};
       list.push(node); byId.set(id,node); adj.set(node,[]);
     }
     for(const [id,n] of Object.entries(nodes)){
@@ -317,7 +384,7 @@ function sx(n){const v=view();return v.ox+n.x*v.s}
 function sy(n){const v=view();return v.oy-n.y*v.s}
 
 function draw(){
-  updateBars();
+  updateBars(); ctxPlace();
   const dpr=window.devicePixelRatio||1;
   cv.width=W*dpr; cv.height=H*dpr; ctx.setTransform(dpr,0,0,dpr,0,0);
   ctx.clearRect(0,0,W,H);
@@ -519,7 +586,7 @@ cv.addEventListener('pointerup',e=>{
     if(S.placing&&L){ if(t) addRobot(t.x,t.y); else addRobot((px-v.ox)/v.s,(v.oy-py)/v.s); }
     else if(S.placingObs&&L){ addObstacle((px-v.ox)/v.s,(v.oy-py)/v.s); }
     else if(S.picking){ if(t) assignTask(S.picking,t,L.name,S.taskDraft.lift); }
-    else if(drag.robot) S.robot=drag.robot;
+    else if(drag.robot) showRobot(drag.robot);   // clicked: show its details
     // Delete tool: a node goes with all its links; a link on its own just removes that link.
     else if(S.edit&&S.del&&L){
       const eh=t?null:edgeAt(L,px,py);
@@ -554,6 +621,10 @@ function store(k,v){try{if(v===undefined)return localStorage.getItem('navviewer.
 const SECTIONS=['levels','robots','obstacles','show','howto','level','selected','route','pois'];
 let closed=new Set();
 try{closed=new Set(JSON.parse(store('closed')||'[]'))}catch(e){}
+// Every time the page opens it starts tidy: Robots, Obstacles, Places and Job history collapsed, no robot card open.
+// Opening one stays open while you work; choosing a robot (adding it, clicking it on the map ...) opens its card.
+for(const k of ['robots','obstacles','pois']) closed.add(k);
+store('history','closed');
 function section(a,key,title,icon){
   const d=el('details',null,'sec'), body=el('div',null,'sec-body'), s=el('summary');
   s.innerHTML=(icon?svg(icon,14):'')+`<span>${esc(title)}</span>`;
@@ -572,7 +643,7 @@ const ICONS={
   save:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v5h7V3M8 21v-7h8v7"/>', open:'<path d="M3 6.5h6l2 2h10V19H3z"/>',
   test:'<path d="M9 3h6M10 3v6l-5.5 10a1.4 1.4 0 0 0 1.2 2h12.6a1.4 1.4 0 0 0 1.2-2L14 9V3"/><path d="M7.5 15h9"/>',
   edit:'<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="m13 7 4 4"/>', cursor:'<path d="m5 3 14 6.5-6 2-2.5 6.5z"/>',
-  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M4 9V4h5M20 9V4h-5M4 15v5h5M20 15v5h-5"/>',
+  plus:'<path d="M12 5v14M5 12h14"/>', minus:'<path d="M5 12h14"/>', fit:'<path d="M3 3l7 7M7 10h3V7M21 3l-7 7M14 7v3h3M3 21l7-7M7 14h3v3M21 21l-7-7M14 17v-3h3"/>',
   link:'<path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/>',
   trash:'<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>',
   jobs:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V2.8h6V4M9 10h6M9 14h6M9 18h3"/>',
@@ -582,9 +653,15 @@ const ICONS={
   x:'<path d="M6 6l12 12M18 6 6 18"/>', check:'<path d="m5 12.5 4.5 4.5L19 7"/>', clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
   bolt:'<path d="M13 2 5 13.5h6L10 22l8-11.5h-6z"/>', alert:'<path d="M12 3 2 20h20z"/><path d="M12 10v4.5M12 17.5h.01"/>',
   layers:'<path d="m12 3 9.5 5-9.5 5-9.5-5z"/><path d="m2.5 13 9.5 5 9.5-5"/>', eye:'<path d="M2 12s3.8-7 10-7 10 7 10 7-3.8 7-10 7S2 12 2 12z"/><circle cx="12" cy="12" r="3"/>',
-  gear:'<circle cx="12" cy="12" r="3"/><path d="M12 2.5v3M12 18.5v3M3.8 7.2l2.6 1.5M17.6 15.3l2.6 1.5M3.8 16.8l2.6-1.5M17.6 8.7l2.6-1.5"/>',
+  gear:'<path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/><circle cx="12" cy="12" r="3"/>',
   wrench:'<path d="M14.5 5.5a4.5 4.5 0 0 0 4.9 6.2L11 20a2.1 2.1 0 0 1-3-3l8.3-8.4a4.5 4.5 0 0 1-1.8-3.1z"/>',
   move:'<path d="M12 3v18M3 12h18M9 6l3-3 3 3M9 18l3 3 3-3M6 9l-3 3 3 3M18 9l3 3-3 3"/>',
+  // emergency stop: a red push button in a yellow ring (drawn in its own colours, not the text colour)
+  estop:'<circle cx="12" cy="12" r="10.5" fill="#facc15" stroke="#a16207" stroke-width="1"/><circle cx="12" cy="12" r="6.5" fill="#dc2626" stroke="#7f1d1d" stroke-width="1.2"/><path d="M9.6 9.8a3.4 3.4 0 0 1 3.2-1.6" stroke="#fecaca" stroke-width="1.4"/>',
+  left:'<path d="M19 12H5M11 6l-6 6 6 6"/>', right:'<path d="M5 12h14M13 6l6 6-6 6"/>',
+  keys:'<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M6.5 10h.01M10 10h.01M14 10h.01M17.5 10h.01M7.5 14h9"/>',
+  callout:'<path d="M4 4.5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-8.5L7 20.5v-4H4a1 1 0 0 1-1-1v-10a1 1 0 0 1 1-1z"/><path d="M7.5 9h9M7.5 12.5h6"/>',
+  chevl:'<path d="m15 5-7 7 7 7"/>', chevr:'<path d="m9 5 7 7-7 7"/>', chevu:'<path d="m5 15 7-7 7 7"/>', chevd:'<path d="m5 9 7 7 7-7"/>',
   up:'<path d="M12 19V5M6 11l6-6 6 6"/>', down:'<path d="M12 5v14M6 13l6 6 6-6"/>',
   rotl:'<path d="M4 12a8 8 0 1 0 2.3-5.6"/><path d="M4 4v5h5"/>', rotr:'<path d="M20 12a8 8 0 1 1-2.3-5.6"/><path d="M20 4v5h-5"/>',
   battery:'<rect x="2.5" y="7" width="17" height="10" rx="2"/><path d="M22 10.5v3"/>',
@@ -608,13 +685,19 @@ function short(name){
 }
 for(const b of document.querySelectorAll('[data-icon]')) b.insertAdjacentHTML('afterbegin',svg(b.dataset.icon));
 
-// Panels: the left one (tools for the mode) and the right one (jobs) can each be hidden.
+// Panels: the left one (tools for the mode, job history) and the right one (Assign job) can each be hidden.
 function setPanel(open){$('main').classList.toggle('noside',!open);$('#panel').setAttribute('aria-expanded',String(open));store('panel',open?'open':'closed')}
-function setJobs(open){$('main').classList.toggle('nojobs',!open);$('#jobsbtn').setAttribute('aria-expanded',String(open));store('jobs',open?'open':'closed')}
+function setAssign(open){
+  $('main').classList.toggle('noassign',!open); const b=$('#rightbtn');
+  b.innerHTML=svg(open?'chevr':'chevl',16); b.title=open?'Hide the Assign job panel':'Show the Assign job panel';
+  b.setAttribute('aria-label',b.title); b.setAttribute('aria-expanded',String(open)); store('right',open?'open':'closed');
+}
 $('#panel').onclick=()=>setPanel($('main').classList.contains('noside'));
-$('#jobsbtn').onclick=()=>setJobs($('main').classList.contains('nojobs'));
-if(store('panel')==='closed') setPanel(false);
-if(store('jobs')==='closed') setJobs(false);
+$('#rightbtn').onclick=()=>setAssign($('main').classList.contains('noassign'));
+// Every time the page opens both panels start hidden, so the map is all there is to see: the top-left button opens the
+// left one, the arrow tab on the map's right edge the Assign job one. Choosing a robot opens the left one (showRobot).
+setPanel(false);
+setAssign(false);
 
 // Virtual robots and tasks, planned in the page (no API yet). Fields follow the requirements draft:
 // robot object (7.3) plus its level and route colour, task object (7.4) plus the planned steps.
@@ -626,9 +709,9 @@ const TASK_ICON={Queued:'clock',Running:'play',Waiting:'pause',Completed:'check'
 const ROUTE_COLORS=['#2563eb','#db2777','#059669','#ea580c','#7c3aed','#0891b2','#ca8a04','#e11d48'];
 const FAILURE={ROBOT_BUSY:1005,NO_ROUTE:1007,TASK_CANCELLED:1010};
 const ACTIVE=new Set(['Queued','Running','Waiting']);
-Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},moveDraft:{distance:1,angle:90}});
+Object.assign(S,{tasks:[],msg:'',picking:null,taskDraft:{dest:'',lift:''},obstacles:[],placingObs:false,obsGhost:null,obsDraft:{radius:0.5},teleop:false});
 // mode: 'test' (robots, obstacles, jobs) or 'edit' (the map itself); tool: what a click does in edit mode
-Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'job',jobFilter:store('jobs.filter')||'all'});
+Object.assign(S,{mode:store('mode')==='edit'?'edit':'test',tool:'move',rtab:store('rtab')||'drive',jobFilter:store('jobs.filter')||'all'});
 S.edit=S.mode==='edit';
 let robotSeq=0, taskSeq=0;
 // Battery: how long a full battery lasts (runtime, s), typed as text such as "8 h", "1 day", "1h 30m", "5 mins"
@@ -730,6 +813,9 @@ function assignTask(r,node,levelName,lift){
 function robotMoved(r){const t=taskOf(r);if(t)planTask(r,t)}
 // A robot setting was changed in the panel (api.js sends it to the server).
 function robotChanged(r,fields){}
+// Heading typed in Hardware settings. Here (no server) it turns at once, kept as -180..180°; api.js sends it to the
+// server instead (robot:configure orientation) and the robot turns only once the server accepts it.
+function robotHeading(r,deg){r.orientation=((deg%360)+540)%360-180;side();draw()}
 // Physical faults (robot:fault): a motor or wheel failure, 0-100 %. It slows the robot (40% = 60% speed, and faults
 // multiply); at 100% it cannot move. A sensor fault (yes / no): it cannot sense obstacles or walls and drives into
 // them (Collision). Here it only marks the robot; api.js sends it to the server.
@@ -824,6 +910,7 @@ function updateHeader(){
   $('#testtools').hidden=edit; $('#edittools').hidden=!edit;
   $('#add-robot').setAttribute('aria-pressed',String(!!S.placing)); $('#add-obstacle').setAttribute('aria-pressed',String(!!S.placingObs));
   $('#add-robot').disabled=$('#add-obstacle').disabled=!has;
+  $('#viewbtn').disabled=!has; if(!has) closeView();
   for(const b of document.querySelectorAll('[data-tool]')){b.setAttribute('aria-pressed',String(S.tool===b.dataset.tool));b.disabled=!has}
 }
 // The bar over the map: what a click on the map does now, with the few settings for it. Rebuilt only when that
@@ -883,30 +970,78 @@ function msgUI(a){
   const p=el('p',null,'msg'), x=ibtn('x','','Dismiss'); p.setAttribute('role','alert');
   x.onclick=()=>{S.msg='';side()}; p.append(el('span',S.msg),x); a.append(p);
 }
-function levelsSection(a){
-  const edit=S.mode==='edit', s=section(a,'levels',S.levels.site?'Levels in '+S.levels.site:'Levels','layers');
-  const lv=el('div',null,'levels');
-  S.levels.forEach((L,i)=>{
-    const b=el('button',null,'level'); b.setAttribute('aria-pressed',String(i===S.cur));
-    const n=S.robots.filter(r=>r.level===L.name).length;
-    b.append(el('span',L.name),el('small',edit?(L.floor!=null?`floor ${L.floor}, `:'')+`${L.list.length} nodes`:n?`${n} robot${n>1?'s':''}`:L.floor!=null?`floor ${L.floor}`:''));
-    b.onclick=()=>{S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw()};
-    if(edit&&S.levels.length>1){
-      const after=e=>{const r=b.getBoundingClientRect();return e.clientY>r.top+r.height/2};
-      b.draggable=true; b.title='Drag to reorder (or Alt+↑ / Alt+↓)';
-      b.ondragstart=e=>{dragLv=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',L.name);b.classList.add('dragging')};
-      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging')};
-      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const z=after(e);b.classList.toggle('drop-before',!z);b.classList.toggle('drop-after',z)};
-      b.ondragleave=()=>b.classList.remove('drop-before','drop-after');
-      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();e.stopPropagation();const f=dragLv;let to=i+(after(e)?1:0);if(f<to)to--;dragLv=null;moveLevel(f,to)};
-      b.onkeydown=e=>{if(!e.altKey||(e.key!=='ArrowUp'&&e.key!=='ArrowDown'))return;e.preventDefault();const to=i+(e.key==='ArrowUp'?-1:1);moveLevel(i,to);const nb=$('#side .levels').children[to];if(nb)nb.focus()};
-    }
-    lv.append(b);
-  });
-  s.append(lv);
-  if(edit&&S.levels.length>1) s.append(el('small',orderChanged()?'Level order changed (unsaved). Undo puts it back.':'Drag a level to change the order.','mute'));
+// Levels: a floating bar on the map, highest level at the top. ▲ / ▼ step a level; click one to show it.
+// Edit map mode: drag a level (or Alt+↑ / Alt+↓) to change the order (the level number z follows it).
+let lvbarKey='', lvbarAt=null;   // lvbarAt: { cur, top }: where the list was scrolled, kept when it is rebuilt
+function goLevel(i){
+  if(i<0||i>=S.levels.length||i===S.cur) return;
+  S.cur=i;S.sel=null;S.hover=null;S.hoverEdge=null;if(!S.views[i])fit();side();draw();
 }
+function levelBar(){
+  const bar=$('#lvbar'), edit=S.mode==='edit', n=S.levels.length;
+  if(!n){bar.hidden=true;lvbarKey='';return}
+  if(dragLv!=null) return;   // not rebuilt mid-drag
+  const count=L=>S.robots.filter(r=>r.level===L.name).length, changed=edit&&orderChanged();
+  const key=JSON.stringify([S.cur,edit,changed,S.levels.map(L=>[L.name,edit?L.list.length:count(L)])]);
+  if(key===lvbarKey&&!bar.hidden) return;   // nothing to redraw (keeps focus and scroll)
+  lvbarKey=key;
+  const had=bar.contains(document.activeElement)&&document.activeElement.dataset.k;
+  bar.hidden=false; bar.textContent=''; bar.classList.toggle('edit',edit&&n>1);
+  bar.setAttribute('role','toolbar'); bar.setAttribute('aria-label',S.levels.site?'Levels in '+S.levels.site:'Levels');
+  bar.title=edit&&n>1?'Drag a level to change the order (Alt+↑ / Alt+↓)':'';
+  const list=el('div',null,'lvs'), STEP=44;   // one level: 40 px + 4 px gap
+  // ▲ / ▼ scroll the list a level at a time (only when there are more than 4 levels); dragging a level onto one
+  // scrolls too, so a level can be dragged past the ones out of sight
+  const arrow=(icon,k,dir,label)=>{
+    const b=el('button',null,'arrow');b.innerHTML=svg(icon,18);b.dataset.k=k;b.title=label;b.setAttribute('aria-label',label);
+    b.onclick=()=>list.scrollBy({top:dir*STEP,behavior:'smooth'});
+    b.ondragenter=b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();const t=performance.now();if(t-(b.last||0)>350){b.last=t;list.scrollBy({top:dir*STEP,behavior:'smooth'})}};
+    return b;
+  };
+  const up=arrow('up','up',-1,'Show higher levels'), down=arrow('down','down',1,'Show lower levels');
+  const ends=()=>{up.disabled=list.scrollTop<=1;down.disabled=list.scrollTop+list.clientHeight>=list.scrollHeight-1;if(lvbarAt)lvbarAt.top=list.scrollTop};
+  list.onscroll=ends;
+  for(let i=n-1;i>=0;i--){   // top of the bar = highest level
+    const L=S.levels[i], b=el('button',null,'lv'), c=count(L);
+    b.dataset.k='lv:'+L.name; b.setAttribute('aria-pressed',String(i===S.cur));
+    b.append(el('span',short(L.name)));
+    if(!edit&&c){const g=el('span',String(c),'badge');b.append(g)}
+    b.title=[L.name,L.floor!=null?'floor '+L.floor:'',edit?L.list.length+' nodes':c?c+' robot'+(c>1?'s':''):''].filter(Boolean).join(' · ');
+    b.setAttribute('aria-label',b.title);
+    b.onclick=()=>goLevel(i);
+    b.onkeydown=e=>{
+      if(e.key!=='ArrowUp'&&e.key!=='ArrowDown') return;
+      e.preventDefault(); const to=i+(e.key==='ArrowUp'?1:-1);
+      if(e.altKey&&edit) moveLevel(i,to); else goLevel(to);
+      const nb=bar.querySelector(`[data-k="lv:${CSS.escape((S.levels[to]||L).name)}"]`); if(nb) nb.focus();
+    };
+    if(edit&&n>1){
+      const above=e=>{const r=b.getBoundingClientRect();return e.clientY<r.top+r.height/2};
+      b.draggable=true;
+      b.ondragstart=e=>{dragLv=i;e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',L.name);b.classList.add('dragging')};
+      b.ondragend=()=>{dragLv=null;b.classList.remove('dragging');levelBar()};
+      b.ondragover=e=>{if(dragLv==null)return;e.preventDefault();const up=above(e);b.classList.toggle('drop-above',up);b.classList.toggle('drop-below',!up)};
+      b.ondragleave=()=>b.classList.remove('drop-above','drop-below');
+      // dropped above level i: it goes just over it (index i+1); below: just under it (index i)
+      b.ondrop=e=>{if(dragLv==null)return;e.preventDefault();const from=dragLv;let to=i+(above(e)?1:0);if(from<to)to--;dragLv=null;lvbarKey='';moveLevel(from,to)};
+    }
+    list.append(b);
+  }
+  if(n>4) bar.append(up,list,down); else bar.append(list);
+  if(changed){const p=el('div','Order changed','lvnote');p.title='Unsaved: Save keeps it, Undo puts it back.';bar.append(p)}
+  // same level as last time: keep the scroll; another level: bring it into view
+  const cur=list.querySelector('[aria-pressed="true"]');
+  if(lvbarAt&&lvbarAt.cur===S.cur) list.scrollTop=lvbarAt.top;
+  else if(cur) list.scrollTop=Math.max(0,cur.offsetTop-list.offsetTop-list.clientHeight/2+cur.offsetHeight/2);
+  lvbarAt={cur:S.cur,top:list.scrollTop}; ends();
+  if(had){const k=bar.querySelector(`[data-k="${CSS.escape(had)}"]`)||cur; if(k) k.focus()}
+}
+let foldFor=null;   // the robot S.folded applies to
+// you chose this robot (clicked it on the map, added it): select it and open its card, the Robots section and the left panel
+function showRobot(r){S.robot=foldFor=r;S.folded=false;closed.delete('robots');if($('main').classList.contains('noside'))setPanel(true)}
 function robotsSection(a){
+  // a robot chosen anywhere (here, on the map, in Assign job) opens, with the Robots section; its card's arrow folds it
+  if(S.robot!==foldFor){foldFor=S.robot;S.folded=false;if(S.robot)closed.delete('robots')}
   const rs=section(a,'robots',`Robots (${S.robots.length})`,'robot');
   if(!S.robots.length){
     const e=el('div',null,'emptybox'); e.innerHTML=svg('robot',34)+'<p>No robots yet.</p>';
@@ -915,24 +1050,31 @@ function robotsSection(a){
   }
   const ul=el('ul',null,'rlist');
   for(const r of S.robots){
+    const open=r===S.robot&&!S.folded;
     const b=el('button',null,'rcard'+(r===S.robot?' on':'')), dot=el('span',null,'dot'), t=taskOf(r), txt=el('span',null,'rtext');
     dot.style.background=r.color;
     txt.append(el('b',r.name),el('small',t?`→ ${t.destinationName}`:short(r.level),'mute'));
-    b.append(dot,txt,battBadge(r),statePill(r));
-    b.onclick=()=>{S.robot=r;focusRobot(r);side();draw()};
-    const li=el('li'); li.append(b); ul.append(li);
+    const chev=el('span',null,'chev'); chev.innerHTML=svg(open?'chevu':'chevd',16);
+    b.append(dot,txt,battBadge(r),statePill(r),chev);
+    b.setAttribute('aria-expanded',String(open)); b.title=open?'Close':'Open';
+    b.onclick=()=>{if(open)S.folded=true;else{S.robot=foldFor=r;S.folded=false;focusRobot(r)}side();draw()};
+    const li=el('li'); li.append(b); if(open) robotDetail(li,r); ul.append(li);
   }
   rs.append(ul);
-  if(S.robot) robotDetail(rs,S.robot);
-  else rs.append(el('p','Select a robot to give it a job, drive it, or change its settings.','mute'));
+  if(!S.robot) rs.append(el('p','Open a robot to drive it or change its settings.','mute'));
+  // always there, like Add obstacle: add another robot without going to the top bar
+  const add=ibtn('robot','Add robot','Click, then click on the map'); add.setAttribute('aria-pressed',String(!!S.placing)); add.onclick=()=>startPlacing('robot');
+  rs.append(add);
+
 }
 // The selected robot: what it is doing, buttons for it, then tabs (Job, Drive, Settings, Faults).
 function robotDetail(a,r){
   const box=el('div',null,'detail'), head=el('div',null,'dhead'), dot=el('span',null,'dot'), t=taskOf(r);
   dot.style.background=r.color;
   const loc=ibtn('locate','','Centre the map on it'); loc.onclick=()=>{focusRobot(r);draw()};
-  const del=ibtn('trash','','Delete this robot','danger'); del.onclick=()=>{if(confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
-  head.append(dot,el('h3',r.name),statePill(r),loc,del); box.append(head);
+  const del=ibtn('trash','',r.deleting?'Deleting…':'Delete this robot','danger'); del.disabled=!!r.deleting;   // r.deleting: api.js, while the server deletes it
+  del.onclick=()=>{if(!r.deleting&&confirm(`Delete ${r.name}?`)){deleteRobot(r);side();draw()}};
+  head.append(el('span',r.robotID,'rid'),loc,del); box.append(head);   // name and state are on the card above
   const d=el('dl'), rows=[['Level',short(r.level)],['Position',`${r.position.x.toFixed(2)}, ${r.position.y.toFixed(2)} · ${Math.round(r.orientation)}°`]];
   if(t) rows.push(['Job',`${t.taskID} → ${t.destinationName}`]);
   if(r.blockedBy&&r.blockedBy.length) rows.push(['Blocked by',r.blockedBy.join(', ')]);
@@ -950,38 +1092,39 @@ function robotDetail(a,r){
   }
   if(t) box.append(progressBar(r.routeProgress,r.robotID,STATE_COLOR[r.state]||'#2563eb'));
   actionsRow(box,r);
-  const TABS=[['job','pin','Job'],['drive','move','Drive'],['settings','gear','Settings'],['faults','wrench','Faults']];
-  if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='job';
+  // its settings, faults and the API console: the buttons under the Drive tab's pad (callouts); its job: the Assign job
+  // panel. A saved 'settings' or 'faults' tab opens Drive.
+  const TABS=[['drive','move','Drive']];
+  if(!TABS.some(x=>x[0]===S.rtab)) S.rtab='drive';
   const tabs=el('div',null,'tabs'); tabs.setAttribute('role','tablist');
   for(const [k,icon,label] of TABS){
     const b=el('button'); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.rtab===k));
-    const f=r.faults||{}, warn=k==='faults'&&(robotHealth(r)<1||f.sensor||f.map);
-    b.innerHTML=svg(warn?'alert':icon,14)+`<span>${label}</span>`;
+    b.innerHTML=svg(icon,14)+`<span>${label}</span>`;
     b.onclick=()=>{S.rtab=k;store('rtab',k);side()}; tabs.append(b);
   }
   box.append(tabs);
   const body=el('div'); box.append(body);
-  if(r.state==='Offline'&&S.rtab!=='settings') body.append(el('p','Offline: nothing to do here until it is charged.','mute'));
-  else if(S.rtab==='job') taskPanel(body,r); else if(S.rtab==='drive') moveUI(body,r); else if(S.rtab==='settings') settingsUI(body,r); else faultUI(body,r);
+  moveUI(body,r);
   a.append(box);
 }
 // Buttons for what the robot is doing: Pause / Resume, Cancel and E-stop while it has a job or a move; Clear after
-// an emergency stop or a collision.
+// an emergency stop or a collision. While Teleop is ON a manual move gets none of these: the Drive tab has its own
+// E-stop and stop (■). A job keeps them either way (Teleop does not affect jobs).
 function actionsRow(box,r){
-  const t=taskOf(r), m=r.activeMove, row=el('div',null,'row');
+  const t=taskOf(r), m=S.teleop?null:r.activeMove, row=el('div',null,'row');
   const add=(icon,label,title,cls,fn)=>{const b=ibtn(icon,label,title,cls);b.onclick=()=>{fn();side();draw()};row.append(b)};
   if(t||m){
     if(r.stopped) add('play','Resume','Carry on from where it stopped (robot:start)','primary',()=>resumeRobot(r));
     else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is until you resume it (robot:stop)','',()=>pauseRobot(r));
     add('x','Cancel',t?'End the job; the robot stays where it is (task:cancel)':'End the move (robot:move stop)','',()=>t?cancelTask(r,t):moveRobot(r,'stop',0));
-    add('stop','E-stop','Stop at once and end the job; the robot goes to Error (robot:emergency-stop)','danger',()=>stopRobot(r));
+    add('estop','E-stop','Stop at once and end the job; the robot goes to Error (robot:emergency-stop)','danger',()=>stopRobot(r));
   }
   if(r.state==='Collision') add('play','Clear collision','Carry on. With the sensor fault still on and the obstacle still there, it drives into it again (robot:start)','primary',()=>clearRobot(r));
   else if(r.state==='Error'&&robotHealth(r)>0) add('check','Clear error','Make it ready for a new job (robot:start)','primary',()=>clearRobot(r));
   if(row.children.length) box.append(row);
 }
 function stepText(st){return st.type==='drive'?`Drive on ${S.levels[st.lv].name}: ${st.path.length} nodes`:`Lift ${st.lift!=null?liftName(st.lift)+' ':''}at ${st.at}: ${S.levels[st.from].name} → ${S.levels[st.to].name}`}
-// Job tab: the job it is on (with its route), or a form to give it one.
+// Assign job panel, for the chosen robot: the job it is on (with its route), or a form to give it one.
 function taskPanel(rs,r){
   const t=taskOf(r);
   if(t){
@@ -1025,23 +1168,72 @@ function taskPanel(rs,r){
   row.append(ab,pb); rs.append(row);
 }
 // Drive tab: single commands (robot:move), when it is not on a job.
+// Drive tab (robot:move): an arrow pad. ↑ / ↓ drive DRIVE_STEP metres, ← / → turn DRIVE_TURN degrees, ■ stops the move.
+// E-stop at the top left; Teleop at the top right. The pad and the keyboard only drive while Teleop is ON (hold an
+// arrow key to drive or turn, let go to stop); with it OFF only E-stop (and ■, to stop a move already going) work.
+const DRIVE_STEP=1, DRIVE_TURN=90;
 function moveUI(rs,r){
-  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));return}
-  const m=r.activeMove;
-  if(m){
-    rs.append(el('p',(r.stopped?'Paused: ':'')+(m.command==='rotate'?`turning ${m.angle}°, ${Math.round(m.done)}° done`:`${m.command} ${m.distance} m, ${m.done.toFixed(2)} m done`),'hint'));
-    rs.append(el('p','Pause, Cancel move or E-stop it with the buttons above.','mute'));
-    return;
-  }
-  field(rs,'Distance (m)',S.moveDraft.distance,'number',v=>S.moveDraft.distance=v,{min:0.1,step:0.5});
-  field(rs,'Angle (°)',S.moveDraft.angle,'number',v=>S.moveDraft.angle=v,{min:1,step:15});
-  const grid=el('div',null,'drive'), dist=()=>+S.moveDraft.distance, ang=()=>+S.moveDraft.angle;
-  for(const [icon,label,command,amount] of [['up','Forward','forward',dist],['down','Backward','backward',dist],['rotl','Turn left','rotate',ang],['rotr','Turn right','rotate',()=>-ang()]]){
-    const b=ibtn(icon,label,`${label} (robot:move)`); b.onclick=()=>{moveRobot(r,command,amount());side();draw()}; grid.append(b);
-  }
-  rs.append(grid);
+  if(r.state==='Offline'){rs.append(el('p','Offline: it cannot drive until it is charged. Pick a level to carry it there, or drag it onto a charging place.','mute'));levelField(rs,r);ctxButtons(rs,r);return}
+  if(taskOf(r)){rs.append(el('p','It is on a job. Cancel the job (or let it finish) to drive it by hand.','mute'));ctxButtons(rs,r);return}
+  const m=r.activeMove, top=el('div',null,'dtop');
+  const es=ibtn('estop','E-stop','Stop at once; the robot goes to Error until cleared (robot:emergency-stop)','danger');
+  es.onclick=()=>{teleDrop();stopRobot(r);side();draw()};
+  const tp=ibtn('keys',S.teleop?'Teleop ON':'Teleop OFF',S.teleop?'The arrow keys drive the selected robot. Click to turn off.':'Drive the selected robot with the arrow keys',S.teleop?'primary':'');
+  tp.setAttribute('aria-pressed',String(S.teleop)); tp.onclick=()=>setTeleop(!S.teleop);
+  top.append(es,tp); rs.append(top);
+  levelField(rs,r);
+  const pad=el('div',null,'dpad'), on=S.teleop;
+  const key=(icon,label,row,col,fn,cls)=>{
+    const b=ibtn(icon,'',on?label:'Turn Teleop on to drive',cls); b.style.gridRow=row; b.style.gridColumn=col;
+    b.disabled=!on; b.onclick=()=>{fn();side();draw()}; pad.append(b); return b;
+  };
+  key('up',`Forward ${DRIVE_STEP} m (or hold ↑)`,1,2,()=>moveRobot(r,'forward',DRIVE_STEP));
+  key('rotl',`Turn left ${DRIVE_TURN}° (or hold ←)`,2,1,()=>moveRobot(r,'rotate',DRIVE_TURN));
+  const st=key('stop','Stop the move',2,2,()=>{teleDrop();moveRobot(r,'stop',0)},'mid');
+  st.disabled=!on||!m;
+  key('rotr',`Turn right ${DRIVE_TURN}° (or hold →)`,2,3,()=>moveRobot(r,'rotate',-DRIVE_TURN));
+  key('down',`Backward ${DRIVE_STEP} m (or hold ↓)`,3,2,()=>moveRobot(r,'backward',DRIVE_STEP));
+  rs.append(pad);
+  const info=el('div',null,'dinfo');
+  const now=!m?'Ready':(r.stopped?'Paused: ':'')+(m.command==='rotate'?`turning ${m.angle>0?'left':'right'}, ${Math.round(m.done)}°`:`${m.command}, ${m.done.toFixed(2)} m`);
+  const rd=el('span',`${Math.round(r.orientation)}° · ${(+r.speed).toFixed(2)} m/s`,'read'); rd.title='Heading · speed';
+  info.append(el('span',now,m?'':'mute'),rd); rs.append(info);
+  rs.append(on?el('p',`Teleop on for ${r.name}: click an arrow to drive ${DRIVE_STEP} m or turn ${DRIVE_TURN}°, or hold an arrow key on the keyboard and let go to stop.`,'hint')
+    :el('p','Teleop is off: turn it on to drive.','mute'));
+  ctxButtons(rs,r);
 }
-// Settings tab
+// Level dropdown (Drive tab): carry the robot to another level by hand. It is put on the node there nearest where it
+// is, and the map follows it. Not while it is moving (finish or stop the move first).
+function levelField(rs,r){
+  if(S.levels.length<2) return;
+  const lab=el('label',null,'field'), sel=el('select');
+  for(let i=S.levels.length-1;i>=0;i--) sel.append(new Option(S.levels[i].name,S.levels[i].name));   // highest first, as in the level bar
+  sel.value=r.level; sel.disabled=!!r.activeMove;
+  sel.title=sel.disabled?'Stop the move first':'Put the robot on this level (on the node nearest where it is)';
+  sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
+  lab.append(el('span','Level'),sel); rs.append(lab);
+}
+// Teleop: while on, holding an arrow key drives the selected robot (↑ / ↓) or turns it (← / →); letting go stops it.
+// Typing in a field is left alone.
+const TELEOP_KEYS={ArrowUp:['forward',50],ArrowDown:['backward',50],ArrowLeft:['rotate',720],ArrowRight:['rotate',-720]};
+let teleHeld=null;   // { key, r }: the key held down and the robot it drives
+// The toggle. With a server (api.js) it sends teleop:set instead, and S.teleop follows the server's answer; switching
+// OFF never sends robot:move stop (it would be refused: the server ends the moves itself).
+function setTeleop(on){S.teleop=on;if(!on)teleDrop();side();draw()}
+function teleDrop(){teleHeld=null}   // forget the held key, sending nothing
+// key released (or the window lost focus): stop the move it started, but only while Teleop is ON
+function teleStop(){const h=teleHeld;teleHeld=null;if(h&&S.teleop)moveRobot(h.r,'stop',0)}
+document.addEventListener('keydown',e=>{
+  if(!S.teleop||S.mode!=='test'||!S.robot||!TELEOP_KEYS[e.key]) return;
+  if(e.target.closest&&e.target.closest('input,select,textarea')) return;
+  e.preventDefault(); e.stopPropagation();
+  if(e.repeat||(teleHeld&&teleHeld.key===e.key)) return;
+  const r=S.robot; if(taskOf(r)||r.state==='Offline') return;
+  teleHeld={key:e.key,r}; const [c,a]=TELEOP_KEYS[e.key]; moveRobot(r,c,a); side(); draw();
+},true);
+document.addEventListener('keyup',e=>{if(teleHeld&&e.key===teleHeld.key){e.preventDefault();teleStop();side();draw()}},true);
+addEventListener('blur',()=>teleStop());
+// Robot settings: shown in the Hardware settings callout on the Drive tab (ctxSync)
 let runtimeTimer=null;
 function settingsUI(rs,r){
   field(rs,'Name',r.name,'text',v=>{if(v.trim()){r.name=v.trim();robotChanged(r,{name:r.name})}},null,true);
@@ -1049,16 +1241,12 @@ function settingsUI(rs,r){
   // sensor range: how far it senses obstacles; max detour: how far a reroute may stray from the planned path
   field(rs,'Sensor range (m)',r.sensorRange,'number',v=>{if(+v>0){r.sensorRange=+v;robotChanged(r,{sensorRange:r.sensorRange})}},{min:0.1,step:0.5});
   field(rs,'Max detour (m)',r.maxDetour,'number',v=>{if(v!==''&&+v>=0){r.maxDetour=+v;robotChanged(r,{maxDetour:r.maxDetour})}},{min:0,step:1});
-  field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',v=>{if(v!==''&&Number.isFinite(+v))r.orientation=+v},{step:15});
+  // heading: sent when you leave the box or press Enter (robotHeading); the box shows the robot's real heading again
+  // if it is not a number or the server refuses it (while it moves, has a job, or is in Error or Offline)
+  {const h=field(rs,'Heading (°)',Math.round(r.orientation*10)/10,'number',()=>{},{step:15});
+   h.onchange=()=>{const v=h.value===''?NaN:+h.value; const shown=()=>{h.value=Math.round(r.orientation*10)/10};
+   if(Number.isFinite(v)) Promise.resolve(robotHeading(r,v)).then(shown); else shown()}}
   field(rs,'Path colour',r.color,'color',v=>r.color=v,null,true);
-  // carry it to another level by hand: it is put on the node there nearest where it is, and the map follows it
-  if(!taskOf(r)&&!r.activeMove&&S.levels.length>1){
-    const lab=el('label',null,'field'), sel=el('select');
-    for(const L of S.levels) sel.append(new Option(L.name,L.name));
-    sel.value=r.level; sel.title='Pick a level to carry the robot there (it is put on the nearest node)';
-    sel.onchange=()=>{const L=S.levels.find(x=>x.name===sel.value), n=L&&nearestNode(L,r.position); if(L) carryTo(r,L,n?n.x:r.position.x,n?n.y:r.position.y)};
-    lab.append(el('span','Carry to level'),sel); rs.append(lab);
-  }
   // how long a full battery lasts: scroll the boxes; sent to the robot once you stop for half a second
   const lasts=el('p',`A full battery lasts ${dur(r.runtime||8*3600)}. At 0% it is Offline until it is put on a charging place.`,'mute');
   {const row=el('div',null,'field'); row.style.gridTemplateColumns='1fr'; row.style.gap='4px'; row.append(el('span','Runs for (how long a full battery lasts)'),durationPicker(r.runtime||8*3600,v=>{
@@ -1068,6 +1256,272 @@ function settingsUI(rs,r){
   if(r.state!=='Offline') faultSlider(rs,'Battery',Math.round(r.battery??100),v=>{r.battery=v;robotChanged(r,{battery:v})},battColor);
   rs.append(lasts);
   rs.append(el('p',taskOf(r)?'On a job: while it is Waiting, Stuck or Paused you can drag it on the map, out of the way. It plans its route again from where you drop it.':'Drag the robot on the map to move its start point.','mute'));
+}
+// Drive tab contextual controls: Go To, Hardware settings and Faults. Each opens a floating callout beside the robot
+// (one at a time, so they never overlap), without leaving Drive. Its arrow points at the robot on the map (or at the
+// button when the robot is not in view); it opens on whichever side has free map, away from the level bar, zoom
+// buttons and the Assign job panel. X, Escape or a click anywhere else closes it; so does choosing another robot,
+// tab or mode.
+const CTX={kind:null,r:null,side:null,open:new Set(),live:null};   // open: <details> left open (kept while the page is open)
+const CTX_KINDS={
+  hw:{icon:'gear',label:'Hardware settings',title:'Its settings: name, speed, sensor range, battery … (robot:configure)',width:300,build:(b,r)=>settingsUI(b,r)},
+  faults:{icon:'alert',label:'Faults',title:'Simulate faults (robot:fault) and see the API traffic',width:380,build:(b,r)=>faultsUI(b,r)},
+};
+// under the Drive tab: Go To (in the panel itself), then the buttons that open the callouts
+function ctxButtons(rs,r){
+  const go=el('div',null,'gobox'), h=el('p',null,'sub'); h.innerHTML=svg('route',14)+'<span>Go To</span>';
+  go.append(h); gotoUI(go,r); rs.append(go);
+  const row=el('div',null,'ctxrow');
+  for(const [k,c] of Object.entries(CTX_KINDS)){
+    const b=el('button',null,'ctxbtn'); b.dataset.ctx=k; b.innerHTML=svg(c.icon,18)+`<span>${esc(c.label)}</span>`;
+    b.setAttribute('aria-haspopup','dialog'); b.setAttribute('aria-controls','ctxpop');
+    b.onclick=()=>CTX.r===r&&CTX.kind===k?ctxClose():ctxOpen(r,k);
+    row.append(b);
+  }
+  rs.append(row); ctxBtnState();
+}
+const ctxBtn=()=>CTX.kind&&$(`#side .ctxbtn[data-ctx="${CTX.kind}"]`);
+function ctxBtnState(){
+  for(const b of document.querySelectorAll('#side .ctxbtn')){
+    const open=b.dataset.ctx===CTX.kind, c=CTX_KINDS[b.dataset.ctx];
+    b.classList.toggle('primary',open); b.setAttribute('aria-expanded',String(open)); b.title=open?`Close ${c.label}`:c.title;
+  }
+}
+function ctxOpen(r,k){
+  CTX.r=r; CTX.kind=k; CTX.side=null; $('#ctxpop').dataset.kind='';
+  side(); const x=$('#ctxpop .chead button'); if(x) x.focus();
+}
+// closes in place, without rebuilding the panel, so a click elsewhere in it still lands on what was clicked
+function ctxClose(focus){
+  if(!CTX.kind) return;
+  const b=ctxBtn(); CTX.kind=null; CTX.r=null; CTX.live=null; $('#ctxpop').hidden=true; ctxBtnState();
+  if(focus&&b) b.focus();
+}
+// after every side(): close it if its robot or the Drive tab is gone; otherwise rebuild it from the latest data (not
+// while you are typing in a box or choosing in a list in it, dragging a slider, or scrolling the battery picker: then
+// only its live parts are refreshed, so nothing is rebuilt under you) and place it
+function ctxSync(){
+  const p=$('#ctxpop'), r=CTX.r;
+  if(r&&(S.robot!==r||!S.robots.includes(r)||!ctxBtn())){CTX.kind=null;CTX.r=null;CTX.live=null}
+  if(!CTX.kind){p.hidden=true;return}
+  const a=document.activeElement, using=sliding||!!p.querySelector('.dpick:hover')||(p.contains(a)&&a.matches('input:not([type=checkbox]):not([type=radio]):not([type=range]):not([type=color]),select,textarea'));
+  if(p.hidden||p.dataset.kind!==CTX.kind||!using) ctxBuild();
+  else if(CTX.live) CTX.live();
+  p.hidden=false; ctxPlace();
+}
+function ctxBuild(){
+  const p=$('#ctxpop'), r=CTX.r, c=CTX_KINDS[CTX.kind];
+  const SCROLLS='.cbody,.log,pre.raw', keep=p.dataset.kind===CTX.kind?[...p.querySelectorAll(SCROLLS)].map(e=>e.scrollTop):[];   // where you had scrolled to
+  const head=el('div',null,'chead'), x=ibtn('x','','Close (Esc)'), body=el('div',null,'cbody');
+  head.innerHTML=svg(c.icon,15)+`<span>${esc(c.label)}</span>`; head.append(el('span',r.name,'mute'),x);
+  x.onclick=()=>ctxClose(true);
+  CTX.live=null; c.build(body,r);
+  p.dataset.kind=CTX.kind; p.setAttribute('aria-label',`${c.label}: ${r.name}`); p.style.width=c.width+'px';
+  p.replaceChildren(el('div',null,'carrow'),head,body);
+  [...p.querySelectorAll(SCROLLS)].forEach((e,i)=>{if(keep[i])e.scrollTop=keep[i]});
+}
+// a <details> in a callout that stays open or closed across rebuilds
+function ctxDetails(box,key,title){
+  const d=el('details',null,'cdet'), s=el('summary'); s.innerHTML=title; d.open=CTX.open.has(key);
+  d.ontoggle=()=>{d.open?CTX.open.add(key):CTX.open.delete(key)};
+  d.append(s); box.append(d); return d;
+}
+// Puts it beside its anchor: right of it if that has room, else left (the side it is on is kept while it still fits,
+// so it does not jump from side to side while the robot drives). It stays inside the map area; when that is too
+// small it gets narrower and scrolls. Called on every draw() too, so it follows the robot as you pan, zoom or drive.
+function ctxPlace(){
+  const p=$('#ctxpop'), r=CTX.r, b=ctxBtn(); if(!r||p.hidden||!b) return;
+  const st=$('#stage').getBoundingClientRect(), pad=10, gap=12, c=CTX_KINDS[CTX.kind];
+  p.style.width=Math.max(220,Math.min(c.width,st.width-2*pad))+'px';
+  p.style.maxHeight=Math.max(160,st.height-2*pad)+'px';
+  const w=p.offsetWidth, h=p.offsetHeight;
+  // free map: the stage, less the controls on its right edge (level bar, zoom buttons, the Assign job tab)
+  let right=st.right-pad;
+  for(const q of ['#lvbar','.zoom','#rightbtn']){const e=$(q);if(e&&!e.hidden&&e.offsetParent){const k=e.getBoundingClientRect();if(k.width)right=Math.min(right,k.left-8)}}
+  const left=st.left+pad, L=lvl();
+  let ax,ay,rad=0,onMap=false;
+  if(L&&view()&&r.level===L.name){
+    ax=st.left+sx(r.position); ay=st.top+sy(r.position); rad=Math.max(10,0.3*view().s);
+    onMap=ax>st.left&&ax<right&&ay>st.top&&ay<st.bottom;
+  }
+  if(!onMap){const k=b.getBoundingClientRect();ax=k.right;ay=k.top+k.height/2;rad=0}   // the robot is not in view: point at the button
+  const roomR=right-(ax+rad+gap)-w, roomL=(ax-rad-gap-w)-left;
+  let s=onMap?CTX.side:'right';
+  if(onMap&&!(s==='right'?roomR>=0:s==='left'?roomL>=0:false)) s=roomR>=0?'right':roomL>=0?'left':roomR>=roomL?'right':'left';
+  CTX.side=s;
+  const x=Math.min(Math.max(s==='right'?ax+rad+gap:ax-rad-gap-w,left),Math.max(left,right-w));
+  const y=Math.min(Math.max(ay-h/2,st.top+pad),Math.max(st.top+pad,st.bottom-pad-h));
+  p.style.left=x+'px'; p.style.top=y+'px';
+  p.classList.toggle('at-right',s==='right'); p.classList.toggle('at-left',s==='left');
+  const a=p.querySelector('.carrow'); if(a) a.style.top=Math.min(Math.max(ay-y-6,12),h-24)+'px';
+}
+document.addEventListener('pointerdown',e=>{if(CTX.kind&&!e.target.closest('#ctxpop,.ctxbtn')) ctxClose()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&CTX.kind){e.stopPropagation();ctxClose(true)}},true);
+
+// Go To: robot:goto, straight away. It uses the same task engine as Assign job (the server makes the job and starts
+// it; one job per robot). It is in the robot's Drive tab. The places come from location:list when the tab shows a
+// robot (again for another robot, or after a map is loaded); nothing else is sent until Go now.
+// With a server, api.js swaps in the real calls; here they work on the page's own map.
+const GOTO={for:null,list:null,level:'',loc:'',msg:null,busy:false};
+function listLocations(){
+  const locations=[];
+  for(const L of S.levels) for(const n of L.pois) locations.push({name:n.poi,level:L.name,nodeID:n.id,x:n.x,y:n.y,charger:/charg/i.test(n.poi)});
+  return Promise.resolve({success:true,data:{locations}});
+}
+function gotoLocation(r,location,level){
+  const L=S.levels.find(x=>x.name===level), n=L&&L.pois.find(p=>p.poi===location);
+  if(!n) return Promise.resolve({success:false,failureCode:1001,failureMessage:`No place "${location}".`});
+  assignTask(r,n,level); const t=taskOf(r);
+  return Promise.resolve(t?{success:true,data:{taskID:t.taskID}}:{success:false,failureCode:0,failureMessage:S.msg||'It could not start.'});
+}
+function gotoUI(rs,r){
+  if(GOTO.for!==r) Object.assign(GOTO,{for:r,list:null,level:'',loc:'',msg:null,busy:false});
+  const rebuild=()=>{if(GOTO.for===r)side()};
+  if(!GOTO.list){
+    GOTO.list='loading';
+    listLocations().then(res=>{GOTO.list=res;if(!GOTO.level)GOTO.level=r.level;rebuild()});
+  }
+  if(GOTO.list==='loading'){rs.append(el('p','Loading places (location:list)…','mute'));return}
+  if(!GOTO.list.success){rs.append(el('p',`location:list failed: ${GOTO.list.failureMessage} [${GOTO.list.failureCode}]`,'msg'));return}
+  const all=GOTO.list.data.locations||[], levels=[...new Set(all.map(l=>l.level))];
+  if(!levels.includes(GOTO.level)) GOTO.level=levels.includes(r.level)?r.level:levels[0]||'';
+  if(levels.length>1){
+    const lab=el('label',null,'field'), sel=el('select');
+    for(const n of levels) sel.append(new Option(n,n));
+    sel.value=GOTO.level; sel.onchange=()=>{GOTO.level=sel.value;GOTO.loc='';GOTO.msg=null;rebuild()};
+    lab.append(el('span','Floor'),sel); rs.append(lab);
+  }
+  const here=all.filter(l=>l.level===GOTO.level), lab=el('label',null,'field'), sel=el('select');
+  sel.append(new Option(here.length?'Choose a place…':'No places on this floor',''));
+  for(const l of here) sel.append(new Option(l.name+(l.charger?' (charging)':''),l.name));
+  sel.value=GOTO.loc; sel.disabled=!here.length; sel.onchange=()=>{GOTO.loc=sel.value;GOTO.msg=null;rebuild()};
+  lab.append(el('span','Destination'),sel); rs.append(lab);
+  const go=ibtn('play',GOTO.busy?'Sending…':'Go now','Send it there now (robot:goto)','primary'); go.disabled=!GOTO.loc||GOTO.busy;
+  go.onclick=()=>{
+    GOTO.busy=true; GOTO.msg=null; rebuild();
+    const to=GOTO.loc, lv=GOTO.level;
+    gotoLocation(r,to,lv).then(res=>{
+      GOTO.busy=false;
+      GOTO.msg=res.success?{ok:true,text:`Going to ${to}${levels.length>1?` (${short(lv)})`:''}: job ${res.data&&res.data.taskID||''} started. Follow it in Job history.`}
+        :{ok:false,text:`${res.failureMessage} [${res.failureCode}]`};
+      side(); draw(); rebuild();
+    });
+  };
+  const row=el('div',null,'row'); row.append(go); rs.append(row);
+  if(GOTO.msg) rs.append(el('p',GOTO.msg.text,GOTO.msg.ok?'hint':'msg'));
+  const t=taskOf(r);
+  rs.append(el('p',t?`It is on a job (${t.taskID}): one job at a time, so the server will refuse a new one until it ends.`
+    :'Go To starts a job at once (robot:goto). To create a job and start it separately, use Assign job.','mute'));
+}
+
+// Faults callout: the fault controls (robot:fault), a clear-all, and the API console. It sends nothing by
+// itself: what it shows comes from what the server already sent.
+function clearFaults(r){
+  const f=r.faults||{};
+  if(f.motor) robotFault(r,'motor',0); if(f.wheel) robotFault(r,'wheel',0);
+  if(f.sensor) robotFault(r,'sensor',false); if(f.map) robotFault(r,'map',false);
+}
+const jsonText=(v,max=20000)=>{let s;try{s=JSON.stringify(v,null,2)}catch(e){s=String(v)}return s===undefined?'undefined':s.length>max?s.slice(0,max)+`\n… (${s.length-max} more characters)`:s};
+function faultsUI(rs,r){
+  const top=el('div'), who=el('div',null,'fwho'), last=el('p',null,'flast');
+  rs.append(top);
+  top.append(el('h4','Faults'),who);
+  faultUI(top,r);
+  const clr=ibtn('x','Clear all faults','Set motor and wheel to 0% and turn sensor and map faults off (robot:fault)'); clr.onclick=()=>clearFaults(r);
+  const row=el('div',null,'row'); row.append(clr); top.append(row);
+  if(['Error','Collision'].includes(r.state)&&!(robotHealth(r)<=0))
+    top.append(el('p',`${r.state} after ${r.state==='Error'?'an emergency stop':'a collision'} is not a fault: clear it with Clear ${r.state==='Error'?'error':'collision'} (robot:start) on the robot card.`,'mute'));
+  top.append(last);
+  const con=ctxDetails(rs,'console',svg('route',14)+'<span>Network / API console</span>'), conBox=el('div'); con.append(conBox);
+  const live=()=>{
+    const f=r.faults||{};
+    clr.disabled=!(f.motor||f.wheel||f.sensor||f.map)||r.state==='Offline';   // only when there is a fault to clear
+    who.innerHTML=`<code>${esc(r.robotID)}</code>`; who.append(statePill(r));
+    const e=[...apiLog].reverse().find(x=>x.event==='robot:fault'&&x.robotID===r.robotID);
+    last.className='flast'; last.innerHTML=!e?'<span class="unav">No robot:fault sent yet.</span>'
+      :!e.reply?`Last <code>robot:fault</code> (${esc(e.payload.type)}): waiting for the server…`
+      :e.reply.success?`Last <code>robot:fault</code> (${esc(e.payload.type)}): <b class="ok">success</b>`
+      :`Last <code>robot:fault</code> (${esc(e.payload.type)}): <b class="bad">failed</b> ${esc(e.reply.failureCode)} ${esc(e.reply.failureMessage)}`;
+    if(con.open&&conBox._ver!==apiLogVer) consoleUI(conBox,r);
+  };
+  con.addEventListener('toggle',()=>{if(con.open)consoleUI(conBox,r)});
+  CTX.live=live; live();
+}
+function consoleUI(box,r){
+  const list0=box.querySelector('.log'), top=list0?list0.scrollTop:0; box._ver=apiLogVer;
+  box.textContent='';
+  const bar=el('div',null,'row'), mine=el('label',null,'opt'), cb=el('input'); cb.type='checkbox'; cb.checked=!!CTX.mine;
+  cb.onchange=()=>{CTX.mine=cb.checked;consoleUI(box,r)}; mine.append(cb,` Only ${r.robotID}`);
+  const clr=ibtn('trash','Clear logs','Clear this list (it does not change the robot, its faults or jobs)');
+  clr.onclick=()=>{apiLog.length=0;apiLogCleared=new Date();apiLogVer++;consoleUI(box,r)};
+  bar.append(mine,clr); box.append(bar);
+  if(!window.robotApi){box.append(el('p','No server connection: nothing is sent.','mute'));return}
+  const list=el('div',null,'log'), rows=[...apiLog].reverse().filter(e=>!CTX.mine||e.robotID===r.robotID);
+  if(!rows.length) list.append(el('p',`No requests yet. Every command a client sends to the server (this page, scripts, other software) appears here with the server’s reply (last ${API_LOG_MAX}).`,'mute'));
+  for(const e of rows){
+    const st=!e.reply?'wait':e.reply.success?'ok':'fail', row=el('div',null,'logrow '+st), h=el('div',null,'lh');
+    const tm=e.at.toLocaleTimeString([],{hour12:false})+'.'+String(e.at.getMilliseconds()).padStart(3,'0');
+    const src=e.source||{label:'this page',own:true};
+    h.innerHTML=`<span class="mute">${tm}</span><span class="src${src.own?' own':''}" title="${src.local?'Made by this page: the server never answered it':src.clientID?'Socket.IO client '+esc(src.clientID):'Sent to the server over HTTP'}">${esc(src.label)}${src.local?' (page-side)':''}</span><code>${esc(e.event)}</code>${e.robotID?`<span class="mute">${esc(e.robotID)}</span>`:''}`
+      +`<b class="st">${st==='wait'?'waiting for reply…':`success: ${e.reply.success}`}</b>${e.ms!=null?`<span class="mute">${e.ms} ms</span>`:''}`;
+    row.append(h);
+    if(e.reply&&!e.reply.success) row.append(el('div',`failureCode ${e.reply.failureCode} · ${e.reply.failureMessage}${e.note?` (${e.note})`:''}`,'lfail'));
+    for(const [k,label,v] of [['req','→ Request',e.payload],['res','← Reply',e.reply]]){
+      if(k==='res'&&!e.reply) continue;
+      const d=el('details'), s=el('summary',label); d.open=!!e.open[k];
+      d.ontoggle=()=>{e.open[k]=d.open;if(d.open&&!d.querySelector('pre'))d.append(el('pre',jsonText(v),'raw'))};
+      if(d.open) d.append(el('pre',jsonText(v),'raw'));
+      d.prepend(s); row.append(d);
+    }
+    list.append(row);
+  }
+  box.append(list); list.scrollTop=top;
+}
+// API console log. With a server that traces (api:trace), every command any client sent to it and the reply it got,
+// as the server recorded them (this page's too: api.js subscribes); the page adds only what never got a reply from
+// the server (not connected, no reply in time), marked as its own. Without one, what this page sent through api.js's
+// call(). The newest API_LOG_MAX are kept, oldest first; it fills while the Faults callout is closed too. Values under
+// keys that look secret are hidden.
+const API_LOG_MAX=200, apiLog=[]; let apiLogVer=0;   // apiLogVer: bumped on every change, so the console redraws only then
+const SECRET=/pass(word)?|token|secret|auth|credential|api[-_]?key/i;
+function hideSecrets(v,depth=0){
+  if(!v||typeof v!=='object'||depth>4) return v;
+  let out=null;
+  for(const k of Object.keys(v)){
+    const x=SECRET.test(k)?'[hidden]':hideSecrets(v[k],depth+1);
+    if(x!==v[k]){out=out||(Array.isArray(v)?[...v]:{...v});out[k]=x}
+  }
+  return out||v;
+}
+function apiLogAdd(e){
+  apiLog.push(e);
+  if(apiLog.length>1&&apiLog[apiLog.length-2].at>e.at) apiLog.sort((a,b)=>a.at-b.at);   // a late one (history after a reconnect)
+  if(apiLog.length>API_LOG_MAX) apiLog.splice(0,apiLog.length-API_LOG_MAX);
+  apiLogChanged(); return e;
+}
+const robotOf=p=>p&&typeof p.robotID==='string'?p.robotID:null;
+// source: who sent it ({ label, own, local }); local: the page made the reply itself (it never reached the server)
+function apiLogStart(event,payload,source){
+  return apiLogAdd({at:new Date(),event,payload:hideSecrets(payload),robotID:robotOf(payload),reply:null,ms:null,note:null,open:{},source:source||{label:'this page',own:true}});
+}
+// a trace from the server (api:trace): own: it came from this page's connection
+// (one sent before Clear logs, or older than every entry kept once the log is full, is not added again: the server
+// sends its recent history again after a reconnect)
+let apiLogCleared=0;
+function apiLogTrace(t,own){
+  const at=new Date(t&&t.at);
+  if(!t||at<=apiLogCleared||(apiLog.length>=API_LOG_MAX&&at<apiLog[0].at)||apiLog.some(e=>e.id===t.id)) return;
+  const c=t.client||{}, short=c.id?' ·'+String(c.id).slice(-5):'';
+  const label=own?'this page':c.id?(c.name||'external client')+short:(c.name||'server');
+  apiLogAdd({id:t.id,at,event:t.event,payload:t.payload,robotID:robotOf(t.payload),reply:t.reply,ms:t.ms,note:null,open:{},source:{label,own,clientID:c.id}});
+}
+// note: set when the reply was made by the page, not the server (not connected, no reply in time)
+function apiLogEnd(e,reply,ms,note){e.reply=hideSecrets(reply);e.ms=ms;e.note=note||null;apiLogChanged()}
+let apiLogFrame=0;
+function apiLogChanged(){
+  apiLogVer++;
+  if(CTX.kind!=='faults'||apiLogFrame) return;
+  apiLogFrame=requestAnimationFrame(()=>{apiLogFrame=0;if(CTX.kind==='faults'&&CTX.live)CTX.live()});
 }
 function liftName(id){const l=((S.levels.root.liftConfig||{}).lifts||[]).find(x=>String(x.id)===String(id));return l&&l.name&&l.name!==String(id)?`${l.name} (${id})`:String(id)}
 // Lift choice when the destination is on another level. Auto takes the nearest lift that goes there.
@@ -1129,13 +1583,31 @@ function obstaclesSection(a){
   }else os.append(el('p',S.obstacles.length?`None on ${short(L.name)}.`:'No obstacles yet.','mute'));
   const b=ibtn('obstacle','Add obstacle','Click, then click on the map'); b.onclick=()=>startPlacing('obstacle'); os.append(b);
 }
-function viewSection(a){
-  const L=lvl(), s=section(a,'show','View','eye');
+// View: what the map shows. A button in the top bar (left of Open map) opens these options.
+function viewMenu(){
+  const m=$('#viewmenu'), L=lvl(); m.textContent='';
+  if(!L){closeView();return}
+  const h=el('h3'); h.innerHTML=svg('eye',13)+'<span>Show on the map</span>'; m.append(h);
   for(const [k,t] of [['wp','Waypoints'],['labels','Place names'],...(S.mode==='test'?[['sensors','Robot sensor ranges']]:[]),...(L.overlay?[['plan','Floor plan']]:[])]){
     const lab=el('label',null,'opt'), c=el('input'); c.type='checkbox'; c.checked=S[k];
-    c.onchange=()=>{S[k]=c.checked;draw()}; lab.append(c,el('span',t)); s.append(lab);
+    c.onchange=()=>{S[k]=c.checked;draw()}; lab.append(c,el('span',t)); m.append(lab);
   }
 }
+function openView(){
+  const m=$('#viewmenu'), b=$('#viewbtn'), r=b.getBoundingClientRect();
+  viewMenu(); if(!lvl()) return;
+  m.style.top=(r.bottom+6)+'px'; m.style.right=Math.max(8,innerWidth-r.right)+'px';
+  m.hidden=false; b.setAttribute('aria-expanded','true');
+  const c=m.querySelector('input'); if(c) c.focus();
+}
+function closeView(focus){
+  const m=$('#viewmenu'); if(m.hidden) return;
+  m.hidden=true; $('#viewbtn').setAttribute('aria-expanded','false'); if(focus) $('#viewbtn').focus();
+}
+$('#viewbtn').onclick=e=>{e.stopPropagation();$('#viewmenu').hidden?openView():closeView()};
+document.addEventListener('pointerdown',e=>{if(!e.target.closest('#viewmenu,#viewbtn')) closeView()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&!$('#viewmenu').hidden){e.stopPropagation();closeView(true)}},true);
+addEventListener('resize',()=>closeView());
 function poisSection(a){
   const L=lvl(), s=section(a,'pois',`Places (${L.pois.length})`,'pin');
   const f=el('input'); f.type='search'; f.placeholder='Find a place'; f.value=S.filter; f.setAttribute('aria-label','Find a place');
@@ -1177,8 +1649,11 @@ function editUI(root){
   if(S.sel){
     const n=S.sel; a=section(root,'selected','Selected node','pin');
     const d=el('dl');
-    for(const [k,v] of [['Node',n.id],['Name',n.poi||'(waypoint)'],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
+    for(const [k,v] of [['Node',n.id],['Position',`${n.x.toFixed(3)}, ${n.y.toFixed(3)}`],['pose.z',n.z],['Links',n.links],['Actions',n.actions.join(', ')||'none'],['Lift to',n.out.length?n.out.map(o=>o.level).join(', '):'none']]) d.append(el('dt',k),el('dd',v));
     a.append(d);
+    // place name (locationName): a node with a name is a place (POI) robots can be sent to; empty: a waypoint
+    {const i=field(a,'Place name',n.poi,'text',()=>{},{placeholder:'(waypoint)'});
+     i.onchange=()=>{const v=i.value.trim();if(v===n.poi)return;remember(L);n.poi=v;L.pois=L.list.filter(x=>x.poi);side();draw()}}
     const row=el('div',null,'row');
     for(const [k,t,icon] of [['start','Route from here','route'],['dest','Route to here','pin']]){
       const b=ibtn(icon,t,`Use this node as the route tester's ${k==='start'?'start':'destination'}`); b.onclick=()=>{S[k]={lv:S.cur,node:n};replan();side();draw()}; row.append(b);
@@ -1192,28 +1667,70 @@ function editUI(root){
   routeUI(root);
 }
 
-// ---------- right panel: jobs ----------
+// ---------- right panel: assign a job ----------
+function assignUI(){
+  const a=$('#assign'); a.textContent='';
+  assignJob(a);
+  if(S.levels.length) poisSection(a);   // Places, under it
+}
+function assignJob(a){
+  const head=el('div',null,'jhead'), h=el('h2'); h.innerHTML=svg('pin')+'<span>Assign job</span>'; head.append(h); a.append(head);
+  if(!S.levels.length){a.append(el('p','Open a map first.','mute'));return}
+  if(S.mode==='edit'){
+    const b=ibtn('test','Back to Test','Switch to Test mode'); b.onclick=()=>setMode('test');
+    a.append(el('p','Jobs are given in Test mode.','mute'),b); return;
+  }
+  if(!S.robots.length){
+    const e=el('div',null,'emptybox'); e.innerHTML=svg('robot',34)+'<p>No robots yet.</p>';
+    const b=ibtn('robot','Add robot','Click, then click on the map','primary'); b.onclick=()=>startPlacing('robot');
+    e.append(b); a.append(e); return;
+  }
+  // which robot (the one selected in the left panel or on the map)
+  if(!S.robot&&S.robots.length===1){S.robot=foldFor=S.robots[0];S.folded=true}   // only one: that one (its card stays folded: you did not pick it)
+  const lab=el('label',null,'field'), sel=el('select');
+  if(!S.robot) sel.append(new Option('Choose a robot…',''));
+  for(const x of S.robots) sel.append(new Option(x.name,x.robotID));
+  sel.value=S.robot?S.robot.robotID:'';
+  sel.onchange=()=>{S.robot=S.robots.find(x=>x.robotID===sel.value)||null;if(S.robot)focusRobot(S.robot);side();draw()};
+  lab.append(el('span','Robot'),sel); a.append(lab);
+  const r=S.robot;
+  if(!r){a.append(el('p','Choose a robot here, in the left panel or on the map.','mute'));return}
+  const st=el('div',null,'row'); st.append(statePill(r),el('span',short(r.level),'mute')); a.append(st);
+  if(r.state==='Offline'){a.append(el('p','Offline: its battery is empty. Carry it to a charging place first (left panel).','msg'));return}
+  const body=el('div'); body.style.marginTop='8px'; a.append(body);
+  taskPanel(body,r);
+}
+
+// ---------- left panel, bottom: job history ----------
 function jobsUI(){
-  const a=$('#jobs'); a.textContent='';
-  const active=S.tasks.filter(t=>ACTIVE.has(t.status)), head=el('div',null,'jhead'), h=el('h2');
-  h.innerHTML=svg('jobs')+'<span>Jobs</span>'; head.append(h);
+  const a=$('#history'); a.textContent='';
+  const open=store('history')!=='closed';
+  const active=S.tasks.filter(t=>ACTIVE.has(t.status)), head=el('div',null,'jhead'), tg=el('button',null,'htoggle');
+  tg.innerHTML=svg('jobs')+'<span>Job history</span>'+svg(open?'chevd':'chevu',14);
+  tg.setAttribute('aria-expanded',String(open)); tg.title=open?'Hide the job history':'Show the job history';
+  tg.onclick=()=>{store('history',open?'closed':'open');jobsUI()};
+  head.append(tg);
   const seg=el('div',null,'seg small'); seg.setAttribute('role','tablist');
   for(const [k,label,n] of [['active','Active',active.length],['all','All',S.tasks.length]]){
     const b=el('button',`${label} ${n}`); b.setAttribute('role','tab'); b.setAttribute('aria-selected',String(S.jobFilter===k));
     b.onclick=()=>{S.jobFilter=k;store('jobs.filter',k);jobsUI()}; seg.append(b);
   }
   head.append(seg); a.append(head);
+  if(!open) return;
+  const body=el('div',null,'hbody'); a.append(body);
   const list=[...S.tasks].reverse().filter(t=>S.jobFilter==='all'||ACTIVE.has(t.status));
   if(!list.length){
     const e=el('div',null,'emptybox');
-    e.innerHTML=svg('jobs',34)+`<p>${S.tasks.length?'No active jobs.':'No jobs yet.'}</p><p>Select a robot, open its <b>Job</b> tab, choose a destination and press <b>Start job</b>.</p>`;
-    a.append(e); return;
+    e.innerHTML=`<p>${S.tasks.length?'No active jobs.':'No jobs yet.'}</p><p>Choose a robot and a destination in <b>Assign job</b> (right) and press <b>Start job</b>.</p>`;
+    body.append(e); return;
   }
-  for(const t of list) a.append(jobCard(t));
+  for(const t of list) body.append(jobCard(t));
 }
 function jobCard(t){
   const r=S.robots.find(x=>x.robotID===t.robotID), color=TASK_COLOR[t.status]||'#64748b';
-  const c=el('div',null,'card job'+(r&&r===S.robot?' on':'')), live=!!(r&&ACTIVE.has(t.status)&&r.activeTask===t.taskID);
+  // only a job under way (Running, or Waiting = paused/blocked mid-route) is tied to its robot; Queued has not started yet
+  const going=!!(r&&['Running','Waiting'].includes(t.status));
+  const c=el('div',null,'card job'+(going&&r===S.robot?' on':'')), live=!!(r&&ACTIVE.has(t.status)&&r.activeTask===t.taskID);
   const top=el('div',null,'jtop'); top.append(pill(t.status,color,TASK_ICON[t.status]),el('span',t.taskID,'mute'));
   const main=el('div',null,'jmain'), dot=el('span',null,'dot'), to=el('span',null,'to');
   dot.style.background=r?r.color:'#94a3b8';
@@ -1233,9 +1750,14 @@ function jobCard(t){
     else if(!['Error','Collision'].includes(r.state)) add('pause','Pause','Hold where it is (robot:stop)','',()=>pauseRobot(r));
     add('x','Cancel','End the job (task:cancel)','',()=>cancelTask(r,t));
     c.append(act);
+  } else if(t.status==='Queued'){
+    // a job that has not started (e.g. a script assigned it and robot:navigate found no route): it can be cancelled here
+    const act=el('div',null,'jact'), b=ibtn('x','Cancel','End this job (task:cancel); it keeps the reason it could not start');
+    b.onclick=e=>{e.stopPropagation();cancelTask(r,t);side();draw()}; act.append(b); c.append(act);
   }
   c.title=t.endedAt?`Ended ${new Date(t.endedAt).toLocaleString()}${took(t)?` (took ${took(t)})`:''}`:'';
-  c.onclick=()=>{if(!r)return;S.robot=r;S.rtab='job';focusRobot(r);side();draw()};
+  // only a job under way takes you to its robot; a Queued one (not started) and a finished one are just records
+  if(going){c.classList.add('open');c.onclick=()=>{S.robot=r;focusRobot(r);side();draw()}}
   return c;
 }
 
@@ -1245,13 +1767,14 @@ function side(){
   cv.style.cursor=S.placing||S.placingObs||S.picking||(edit&&S.tool!=='move')?'crosshair':'';
   updateHeader(); banner();
   if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();saveState();return}
+  levelBar();
+  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();ctxSync();saveState();return}
   msgUI(a);
-  levelsSection(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
-  viewSection(a);
-  poisSection(a);
+  if(!$('#viewmenu').hidden) viewMenu();
   jobsUI();
+  assignUI();
+  ctxSync();
   saveState();
 }
 
@@ -1302,7 +1825,7 @@ function splitEdge(L,a,c,x,y){
 }
 function editedLevel(L){
   const same=(p,q,a,c)=>(p===a&&q===c)||(p===c&&q===a);
-  return L.origList.some(n=>L.byId.get(n.id)!==n)||L.list.some(n=>n.added||n.x!==n.ox||n.y!==n.oy)||L.edges.length!==L.orig.length||L.edges.some(([a,c])=>!L.orig.some(([p,q])=>same(p,q,a,c)));
+  return L.origList.some(n=>L.byId.get(n.id)!==n)||L.list.some(n=>n.added||n.x!==n.ox||n.y!==n.oy||n.poi!==(n.opoi??''))||L.edges.length!==L.orig.length||L.edges.some(([a,c])=>!L.orig.some(([p,q])=>same(p,q,a,c)));
 }
 function resetLevel(L){
   for(const n of L.list.filter(n=>n.added)) removeNode(L,n);
@@ -1314,8 +1837,8 @@ function resetLevel(L){
 }
 // Undo/redo: snapshots of one level's nodes, positions and links, taken before each edit.
 const hist={undo:[],redo:[]};
-function snap(L){return {L,nodes:L.list.map(n=>[n,n.x,n.y]),edges:L.edges.map(e=>[...e]),pois:[...L.pois]}}
-function remember(L,s=snap(L)){hist.undo.push(s);if(hist.undo.length>200)hist.undo.shift();hist.redo=[]}
+function snap(L){return {L,nodes:L.list.map(n=>[n,n.x,n.y,n.poi]),edges:L.edges.map(e=>[...e]),pois:[...L.pois]}}
+function remember(L,s=snap(L)){hist.undo.push(s);if(hist.undo.length>200)hist.undo.shift();hist.redo=[];S.applied=''}
 // Level order: everything that stores a level index (current level, views, route/task steps, task form) is remapped.
 let dragLv=null;
 function orderChanged(){return S.levels.some((L,i)=>L!==S.levels.orig[i])}
@@ -1345,7 +1868,7 @@ function moveLevel(from,to){
 }
 function restore(s){
   const L=s.L;
-  L.list=s.nodes.map(([n,x,y])=>{n.x=x;n.y=y;n.links=0;return n}); L.pois=[...s.pois];
+  L.list=s.nodes.map(([n,x,y,poi])=>{n.x=x;n.y=y;n.poi=poi;n.links=0;return n}); L.pois=L.list.filter(n=>n.poi); S.applied='';
   L.byId=new Map(L.list.map(n=>[n.id,n])); L.adj=new Map(L.list.map(n=>[n,[]]));
   L.edges=s.edges.map(e=>[...e]);
   for(const [a,c] of L.edges){L.adj.get(a).push(c); L.adj.get(c).push(a); a.links++; c.links++}
@@ -1395,21 +1918,21 @@ function loadText(text,src){
     }
     for(const L of levels) L.origList=[...L.list];
     levels.orig=[...levels];
-    S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
+    S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.applied='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
     $('#empty').style.display='none'; fit();
   }catch(err){
     S.error=err instanceof SyntaxError?'That file is not valid JSON.':err.message;
   }
-  side();draw();
+  side();draw();mapsUI();
 }
 async function load(file,handle){loadText(await file.text(),handle?{kind:'handle',name:file.name,handle}:{kind:'file',name:file.name})}
 
 function dirty(){return S.levels.length>0&&(orderChanged()||S.levels.some(editedLevel))}
 function saveState(){
   const b=$('#save'), d=dirty();
-  b.disabled=!S.json||S.saving;
+  b.disabled=!S.json||S.saving; $('#apply').disabled=!S.json||S.applying;
   $('#undo').disabled=!hist.undo.length; $('#redo').disabled=!hist.redo.length;
-  $('#status').textContent=!S.json?'':S.saving?'Saving…':(S.src.name+(S.src.name!==editedName(S.src.name)?' → saves to '+(S.outHandle?S.outHandle.name:editedName(S.src.name)):'')+(d?' • unsaved changes':S.saved?' • '+S.saved:''));
+  $('#status').textContent=!S.json?'':S.saving?'Saving…':S.applying?'Applying the map to the simulator…':(S.src.name+(S.src.name!==editedName(S.src.name)?' → saves to '+(S.outHandle?S.outHandle.name:editedName(S.src.name)):'')+(d?' • unsaved changes':S.saved?' • '+S.saved:'')+(S.applied?' • '+S.applied:''));
 }
 // Write the current graph back into the loaded JSON (level order, poses, branches, added and removed nodes).
 function applyEdits(){
@@ -1422,7 +1945,7 @@ function applyEdits(){
     for(const id of Object.keys(g)) if(!L.byId.has(id)) delete g[id];
     for(const n of L.list){
       const o=g[n.id]||(g[n.id]={actions:{values:[]},branches:[],locationName:'',nodeDisplayName:n.id,pose:{x:n.x,y:n.y,z:n.z??0}});
-      o.pose.x=n.x; o.pose.y=n.y;
+      o.pose.x=n.x; o.pose.y=n.y; o.locationName=n.poi;
       const nb=L.adj.get(n).map(m=>m.id), br=(o.branches||[]).filter(b=>L.byId.has(b)?nb.includes(b):S.levels.some(l=>l.byId.has(b)));
       for(const id of nb) if(!br.includes(id)) br.push(id);
       o.branches=br;
@@ -1430,11 +1953,9 @@ function applyEdits(){
   }
 }
 function commitEdits(){
-  for(const L of S.levels){for(const n of L.list){n.ox=n.x;n.oy=n.y;n.added=false} L.orig=L.edges.map(e=>[...e]); L.origList=[...L.list]}
+  for(const L of S.levels){for(const n of L.list){n.ox=n.x;n.oy=n.y;n.opoi=n.poi;n.added=false} L.orig=L.edges.map(e=>[...e]); L.origList=[...L.list]}
   S.levels.orig=[...S.levels];
 }
-// The map was saved: here (no server) there is nothing else to do; api.js sends it to the server, without a reset.
-function mapSaved(text){}
 async function save(){
   if(!S.json||S.saving) return;
   S.saving=true; saveState();
@@ -1456,12 +1977,31 @@ async function save(){
       setTimeout(()=>URL.revokeObjectURL(a.href),1000);
     }
     commitEdits();
+    if(src.kind==='server') refreshMaps();   // the map selector lists the new *_edited.json
     S.error=''; S.saved=(src.kind==='server'||S.outHandle?'saved to ':'downloaded ')+(S.outHandle?S.outHandle.name:out)+' at '+new Date().toLocaleTimeString();
-    mapSaved(text);   // the robots use the saved map from now on (api.js sends it to the server)
   }catch(err){
     if(err.name!=='AbortError') S.error='Save failed: '+err.message;
   }
   S.saving=false; side(); draw();
+}
+// Apply map: the simulator (server) takes the map as it is in the editor now, edits included, saved or not, through
+// the same map import as opening a file (sendNavGraph; api.js). That resets the simulation (robots, jobs, obstacles:
+// their positions and routes may not fit the new map), so it asks first. Save and Apply are separate: Save only
+// writes the file, Apply only changes the simulator. Success is shown only once the server has taken the map; if it
+// refuses it, it keeps the map it had and the reason is shown.
+function sendNavGraph(text){return Promise.resolve({success:false,failureCode:0,failureMessage:'No simulator server: open the page from the server (npm start).'})}
+async function applyMap(){
+  if(!S.json||S.applying||S.saving) return;
+  let text;
+  try{applyEdits();text=JSON.stringify(S.json);parseNavGraph(JSON.parse(text))}   // the map exactly as it will be sent, read back as a check
+  catch(err){S.error='Cannot apply the map: '+err.message;side();return}
+  if(!confirm('Apply this map to the simulator?\n\nThe simulator will use the map as it is here now'+(dirty()?' (with your unsaved edits)':'')+'.\n\nThis resets the simulation: every robot, job and obstacle is removed, because their positions and routes may not fit the new map.')) return;
+  S.applying=true; S.error=''; saveState();
+  const res=await sendNavGraph(text);
+  S.applying=false;
+  if(res.success){S.applied='applied to the simulator at '+new Date().toLocaleTimeString();S.robot=null;S.picking=null;S.placing=false;S.placingObs=false}
+  else{S.applied='';setPanel(true);S.error=`The simulator did not take the map: ${res.failureMessage}${res.failureCode!=null?` [${res.failureCode}]`:''}. It still uses the map it had.`}
+  side(); draw();
 }
 async function autoLoad(){
   if(!/^https?:$/.test(location.protocol)) return;
@@ -1478,6 +2018,51 @@ async function autoLoad(){
   }catch(err){S.error=err.message;side()}
 }
 
+// Map selector (top bar): the maps in the server's data/ folder (map:list). Picking one loads it the way the page
+// loads its first map (GET /<file>) and has the simulator take it through the same import as Open map and Apply map
+// (sendNavGraph). That resets the simulation, so it asks first. The page shows the new map only once the server has
+// taken it: a file that cannot be read, is not a nav graph or is refused leaves the page and the simulator as they were.
+const showMapText=loadText;   // the page's own loader (api.js swaps loadText for one that also sends the map)
+const MAPS={list:null,err:'',busy:false};
+function listMaps(){return Promise.resolve({success:false,failureCode:0,failureMessage:'No simulator server: open the page from the server (npm start).'})}
+function refreshMaps(){
+  return listMaps().then(res=>{MAPS.list=res.success?(res.data&&res.data.maps)||[]:null;MAPS.err=res.success?'':`${res.failureMessage} [${res.failureCode}]`;mapsUI()});
+}
+function mapsUI(){
+  const s=$('#mapsel'), list=MAPS.list||[], cur=S.json&&S.src&&S.src.kind==='server'&&list.some(m=>m.name===S.src.name)?S.src.name:'';
+  const head=MAPS.busy?'Loading map…':!MAPS.list?(MAPS.err?'Maps unavailable':'Maps…'):!list.length?'No maps on the server'
+    :!S.json?'Choose a map…':cur?null:S.src.name+' (opened file)';
+  const opts=head?[new Option(head,'',true,true)]:[];
+  if(head) opts[0].disabled=true;
+  for(const m of list) opts.push(new Option(m.name.replace(/\.json$/i,''),m.name));
+  s.replaceChildren(...opts); s.value=head?'':cur;
+  s.disabled=MAPS.busy||!list.length;
+  s.title=MAPS.err?`Maps unavailable (map:list): ${MAPS.err}`:!list.length&&MAPS.list?'There is no .json map in the server\'s data folder.'
+    :`Map: ${cur||head}. Pick another to switch the simulator to it (starts a fresh simulation).`;
+}
+async function switchMap(name){
+  $('#mapsel').blur();   // so the arrow keys drive (Teleop) instead of changing the map
+  if(!name||MAPS.busy||S.saving||S.applying){mapsUI();return}
+  if(!confirm(`Switch the simulator to ${name}?\n\nThis starts a fresh simulation: every robot, job and obstacle is removed.`
+    +(dirty()?`\n\nYour unsaved edits to ${S.src.name} will be lost.`:''))){mapsUI();return}
+  MAPS.busy=true; mapsUI();
+  let text, err='';
+  try{
+    const r=await fetch(encodeURIComponent(name),{cache:'no-store'});
+    if(!r.ok) throw new Error(`it could not be read (${r.status})`);
+    text=await r.text();
+    try{parseNavGraph(JSON.parse(text))}catch(e){throw new Error(e instanceof SyntaxError?'it is not valid JSON':e.message)}   // the check Open map does
+    const res=await sendNavGraph(text);
+    if(!res.success) throw new Error(`the simulator did not take it: ${res.failureMessage}${res.failureCode!=null?` [${res.failureCode}]`:''}`);
+  }catch(e){err=String(e.message||e).replace(/\.+$/,'')}
+  MAPS.busy=false;
+  if(err){S.error=`Cannot switch to ${name}: ${err}. Nothing changed${S.json?`: the simulator still uses ${S.src.name}`:''}.`;setPanel(true);mapsUI();side();return}
+  showMapText(text,{kind:'server',name});   // the same reset as opening a file; robots and jobs are already gone on the server
+  S.applied='loaded on the simulator at '+new Date().toLocaleTimeString(); side();
+}
+$('#mapsel').onchange=e=>switchMap(e.target.value);
+mapsUI();
+
 const fi=$('#file');
 $('#open').onclick=$('#open2').onclick=async()=>{
   if(!window.showOpenFilePicker) return fi.click();
@@ -1488,6 +2073,7 @@ $('#open').onclick=$('#open2').onclick=async()=>{
 };
 fi.onchange=()=>{if(fi.files[0])load(fi.files[0]);fi.value=''};
 $('#save').onclick=save;
+$('#apply').onclick=applyMap;
 $('#undo').onclick=undo; $('#redo').onclick=redo;
 addEventListener('keydown',e=>{
   if(e.key==='Escape'&&(S.placing||S.placingObs||S.picking)){S.placing=false;S.placingObs=false;S.picking=null;S.ghost=null;S.obsGhost=null;side();draw();return}

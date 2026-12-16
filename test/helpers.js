@@ -4,4 +4,6 @@ function go(e, { robotID, ...job }) {
   const a = e.assignTask(job);
   return a.success ? e.navigateRobot({ robotID, taskID: a.data.taskID }) : a;
 }
-module.exports = { go };
+// Teleop starts OFF, and robot:move is refused while it is OFF: tests that drive robots by hand switch it ON first.
+function teleopOn(e) { e.setTeleop({ enabled: true }); return e; }
+module.exports = { go, teleopOn };

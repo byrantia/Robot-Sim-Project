@@ -1,14 +1,14 @@
 const test = require('node:test'), assert = require('node:assert/strict');
 const { Engine, parseDuration } = require('../src/engine');
 const { parseNavGraph } = require('../src/navgraph');
-const { go } = require('./helpers');   // task:assign + robot:navigate
+const { go, teleopOn } = require('./helpers');   // task:assign + robot:navigate
 
 // L1: A(0,0) - B(5,0) "Charging Point1" - C(10,0) "Lab"
 const nav = () => parseNavGraph({ graphs: { L1: {
   A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 5, y: 0 }, locationName: 'Charging Point1', branches: ['A', 'C'] },
   C: { pose: { x: 10, y: 0 }, locationName: 'Lab', branches: ['B'] } } } });
 const setup = (robot = {}) => {
-  const e = new Engine(); e.setNav(nav());
+  const e = teleopOn(new Engine()); e.setNav(nav());
   const id = e.createRobot({ speed: 1, startPosition: { level: 'L1', x: 0, y: 0, orientation: 0 }, ...robot }).data.robotID;
   return { e, id };
 };
@@ -110,7 +110,7 @@ test('sim:reset gives every robot a full battery again', () => {
 });
 
 test('an Offline robot on another level can be carried to the charging place on its level, and charges there', () => {
-  const e = new Engine();
+  const e = teleopOn(new Engine());
   e.setNav(parseNavGraph({ graphs: {
     L1: { A: { pose: { x: 0, y: 0 }, branches: ['B'] }, B: { pose: { x: 5, y: 0 }, locationName: 'Charging Point1', branches: ['A'] } },
     L2: { C: { pose: { x: 20, y: 20 }, branches: [] } } } }));
