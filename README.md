@@ -14,7 +14,8 @@
 ## What to try
 The page has two modes, switched at the top left: **Test** (robots, obstacles, jobs) and **Edit map** (the map itself).
 A bar over the map always says what a click on the map will do.
-1. Open a map with **Open map**, or put one in `data/` to load it automatically. The top bar shows **● Connected**
+1. Open a map with **Open map** (a nav graph JSON, or an Open-RMF map: see [Open-RMF maps](#open-rmf-maps)), or put one
+   in `data/` to load it automatically. The top bar shows **● Connected**
    once the server has it. The **map selector** (between View and Open map) lists the maps in `data/` (`map:list`,
    edited ones included). Picking one asks first, then the server loads it (`POST /api/map/import`, as Open map and
    Apply map do) and the simulation starts fresh: robots, jobs and obstacles are removed. The page shows the new map
@@ -247,6 +248,59 @@ Drag a robot on the map, which sends `robot:localize`.
   - Its `sim:reset` start point does not change.
 - Refused while the robot is driving (pause it first), in a lift, or when there is no route from the drop point.
 
+## Open-RMF maps
+**Open map** also takes Open-RMF maps: a ZIP holding a `.building.yaml` and its floor-plan images (and, optionally, a
+fleet `config.yaml` with `reference_coordinates`, or an RMF export JSON with `referenceCoordinates`), a
+`.building.yaml` alone, the same building map as JSON, or a generated RMF nav graph. The format is read from the file's
+contents, not its name: inside a ZIP the building map is found wherever it is and whatever it is called, and a
+`.building.yaml` that cannot be read is reported with its line. The server converts it (`src/importers/rmf.js`) into the simulator's own nav graph, with the
+floor plans embedded as usual, and robots then run on it with the same engine and the same commands as any other map
+(`robot:goto`, `task:assign`, `robot:navigate`, `robot:move`, `location:list`, ...).
+
+To import an archive such as `CGH_rmf.zip` or `test_rmf.zip`: press **Open map** (or drop the file on the map), pick
+the ZIP as it is, read what it found (levels, waypoints, places, chargers, lifts, floor plan, and any notes) and press
+OK. It asks first, because like any map load it starts a fresh simulation. It then offers to save the converted map in
+`data/` as `<building>_rmf.json` (`CGH_rmf.json`, `test_rmf.json`), so that the map selector lists it; a saved map is an ordinary nav graph JSON from then on. The
+notes stay in the left panel after the import.
+
+How it converts:
+- **Levels**, in elevation order, with their names as in the map (`L3_CGH`, `0#0#L1`). In `reference_image` coordinates (pixels, y down) each level's scale comes from its
+  measurements; other levels are lined up with the reference level by fiducials with the same names, as Open-RMF does.
+  `cartesian_meters` maps are already in metres. A level with no way to tell its scale is refused (nothing is guessed).
+- **Coordinates**: the RMF building frame, or the robot's own map frame when `reference_coordinates` for the level
+  are in the upload (CGH: RMF (56.4024, -105.9316) is the robot's (0, 0)).
+- **Waypoints and lanes**: every vertex on a lane of the chosen nav graph becomes a node, every lane a link. Named
+  vertices are places; `is_charger` vertices are charging places (their node id says "charger"). The ends of a
+  measurement (`scale_a`, `scale_b`) are calibration marks, not waypoints. Other vertices on no lane, and lanes from
+  a vertex to itself, are left out with a note. A lane to a vertex that does not exist or has no valid position is
+  refused, with the lanes listed: leaving it out would change which places connect. Places drawn at the same spot
+  (say a drop-off and a pick-up point) stay separate places, with a note.
+- **Nav graphs**: Open-RMF keeps one per fleet (`graph_idx`). One is imported (0 by default; the page asks when there
+  are several, the API takes `graph=`); lanes of different graphs are never mixed.
+- **One-way lanes are refused.** The simulator's route planning, detours and giving way all use two-way links, so a
+  lane robots may only drive one way cannot be kept safe; the import stops with the lanes listed. Two opposite one-way
+  lanes between the same vertices are one two-way lane, and are imported as such.
+- **Lifts**: on each level a lift serves (its `level_doors`, else lowest to highest floor), its stop is the waypoint
+  inside its cabin. Lifts with stops on two or more levels carry robots between them; others are kept with a note.
+- **Floor plans**: each level's `drawing` PNG from the ZIP, placed with the same transform as its waypoints
+  (resolution and bottom-left origin). A plan that would need rotating, a non-PNG image or a missing file gives a note
+  and no background. The report says how many waypoints lie on free floor in the plan (CGH: all of them).
+
+Not supported, and reported when present: one-way lanes (refused), lane speed limits, orientation constraints and
+mutex groups (ignored), doors and lift doors (robots pass as if open), parking spots, holding points, docks,
+dispensers and ingestors (kept as plain waypoints), walls, floor polygons, models and extra drawing layers, any other vertex,
+lane, level or building setting (named in a note),
+`web_mercator` coordinates (refused), lift transitions in a generated nav graph, and anything of RMF traffic
+negotiation or task dispatch.
+
+`POST /api/map/import-rmf` does the same for scripts: send the file as the body (any content type, up to 60 MB).
+`?dryRun=1` converts and reports without changing anything (the reply holds the converted map); without it the map is
+applied as `POST /api/map/import` would. `?saveAs=<name>.json` also writes it to `data/` (`overwrite=1` to replace),
+`?graph=<n>` picks a nav graph, `?filename=` names the upload in messages. The reply is the usual envelope with
+`{ applied, savedAs, warnings, report }`; a file that cannot be converted gets HTTP 400 and 1001, with `data.warnings`,
+and leaves the simulator as it was. ZIP entries are checked (no absolute paths or `..`), sizes and compression
+ratios are limited, and nothing in an upload is run.
+
 ## Files
 - `src/engine.js`: robots, jobs and rules, movement each tick, obstacle and traffic responses. No network code, so it
   can be tested alone.
@@ -254,6 +308,7 @@ Drag a robot on the map, which sends `robot:localize`.
 - `src/traffic.js`: the Traffic Manager (reservations, priority, corridors).
 - `src/planner.js`: BFS route planning and detours round obstacles.
 - `src/navgraph.js`, `src/occupancy.js`: the nav graph reader and its floor plans.
+- `src/importers/rmf.js`: Open-RMF map conversion (with `yaml.js` and `zip.js`, small readers for its files).
 - `src/protocol.js`: reply format and failure codes. `src/terminal-log.js`: the server terminal log.
 - `server.js`: Express and Socket.IO adapter.
 - `public/index.html`: the viewer. `public/api.js`: connects it to the server.

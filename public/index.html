@@ -124,6 +124,9 @@ dt{color:var(--mute)}dd{margin:0;overflow-wrap:anywhere}
 .msg{color:var(--err);margin:0 0 10px;display:flex;gap:8px;align-items:flex-start}
 .msg span{flex:1}
 .msg button{padding:2px 6px}
+.inote{border:1px solid var(--line);border-radius:8px;padding:8px 10px;margin:0 0 10px;font-size:12px}.inote.bad{border-color:color-mix(in srgb,var(--err) 45%,var(--line))}
+.inote .ihead{display:flex;align-items:center;gap:6px;font-weight:600}.inote .ihead span{flex:1}.inote .ihead button{padding:2px 6px}
+.inote ul{margin:6px 0 0;padding-left:18px}.inote li{margin:3px 0;color:var(--mute)}.inote summary{cursor:pointer;color:var(--mute);margin-top:4px}
 .dot{width:10px;height:10px;border-radius:50%;flex:none}
 .dpick{display:inline-flex;align-items:center;gap:3px;flex-wrap:wrap}
 .dpart{width:34px;box-sizing:border-box;text-align:center;padding:3px 2px;border:1px solid var(--line);border-radius:6px;background:var(--bg);font-variant-numeric:tabular-nums;cursor:ns-resize}
@@ -246,17 +249,17 @@ canvas.drag{cursor:grabbing}
   <span id="conn"></span>
   <button id="viewbtn" class="ibtn" data-icon="eye" aria-haspopup="true" aria-expanded="false" aria-controls="viewmenu" title="What the map shows" disabled><span class="lbl">View</span></button>
   <select id="mapsel" aria-label="Map" disabled><option>Maps…</option></select>
-  <button id="open" class="ibtn" data-icon="open" title="Open a map (nav graph JSON)"><span class="lbl">Open map</span></button>
-  <input id="file" type="file" accept=".json,application/json" hidden>
+  <button id="open" class="ibtn" data-icon="open" title="Open a map: a nav graph JSON, or an Open-RMF map (a ZIP with the building map and its images, or a .building.yaml)"><span class="lbl">Open map</span></button>
+  <input id="file" type="file" accept=".json,application/json,.zip,application/zip,.yaml,.yml" hidden>
 </header>
 <div id="viewmenu" class="menu" role="group" aria-label="Map view" hidden></div>
 <div id="ctxpop" class="callout" role="dialog" aria-label="Robot controls" hidden></div>
 <main>
-  <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
+  <aside id="sidebar" aria-label="Tools"><div id="side"><p class="mute">Open a map (nav graph JSON or Open-RMF) to start.</p></div><section id="history" aria-label="Job history"></section></aside>
   <div class="stage" id="stage">
     <canvas id="cv" aria-label="Map"></canvas>
     <div class="banner" id="banner" role="status" hidden></div>
-    <div class="empty" id="empty"><p>Drop a map (nav graph JSON) here, or choose one.</p><button id="open2" class="primary">Choose file</button></div>
+    <div class="empty" id="empty"><p>Drop a map (nav graph JSON, or an Open-RMF ZIP or building YAML) here, or choose one.</p><button id="open2" class="primary">Choose file</button></div>
     <div class="lvbar" id="lvbar" hidden></div>
     <div class="zoom"><button id="zin" aria-label="Zoom in" title="Zoom in" data-icon="plus"></button><button id="zout" aria-label="Zoom out" title="Zoom out" data-icon="minus"></button><button id="fit" aria-label="Fit to screen" title="Fit to screen" data-icon="fit"></button></div>
     <div class="tip" id="tip"></div>
@@ -1767,8 +1770,9 @@ function side(){
   cv.style.cursor=S.placing||S.placingObs||S.picking||(edit&&S.tool!=='move')?'crosshair':'';
   updateHeader(); banner();
   if(S.error){const p=el('p',null,'msg');p.setAttribute('role','alert');p.append(el('span',S.error));a.append(p)}
+  if(S.importNote) importNoteUI(a);
   levelBar();
-  if(!S.levels.length){if(!S.error)a.append(el('p','Open a map (nav graph JSON) to start.','mute'));jobsUI();assignUI();ctxSync();saveState();return}
+  if(!S.levels.length){if(!S.error&&!S.importNote)a.append(el('p','Open a map (nav graph JSON or Open-RMF) to start.','mute'));jobsUI();assignUI();ctxSync();saveState();return}
   msgUI(a);
   if(edit) editUI(a); else {robotsSection(a);obstaclesSection(a)}
   if(!$('#viewmenu').hidden) viewMenu();
@@ -1918,14 +1922,77 @@ function loadText(text,src){
     }
     for(const L of levels) L.origList=[...L.list];
     levels.orig=[...levels];
-    S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.applied='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
+    S.importNote=null;S.levels=levels;hist.undo=[];hist.redo=[];S.json=json;S.src=src;S.saved='';S.applied='';S.outHandle=null;S.cur=0;S.views={};S.sel=null;S.hover=null;S.error='';S.start=S.dest=S.route=null;S.robots=[];S.robot=null;S.placing=false;robotSeq=0;S.tasks=[];taskSeq=0;S.picking=null;S.msg='';S.taskDraft.dest='';S.taskDraft.lift='';S.obstacles=[];S.placingObs=false;renumber();
     $('#empty').style.display='none'; fit();
   }catch(err){
     S.error=err instanceof SyntaxError?'That file is not valid JSON.':err.message;
   }
   side();draw();mapsUI();
 }
-async function load(file,handle){loadText(await file.text(),handle?{kind:'handle',name:file.name,handle}:{kind:'file',name:file.name})}
+// Open map: the format is read from the file itself. A Robohub nav graph (JSON with graphs / sites) loads as before;
+// anything else (an Open-RMF ZIP, a .building.yaml, RMF JSON) goes to the server to be converted (importRmf).
+async function load(file,handle){
+  const buf=await file.arrayBuffer(), b=new Uint8Array(buf,0,Math.min(4,buf.byteLength));
+  if(!(b[0]===0x50&&b[1]===0x4b&&b[2]===3&&b[3]===4)){   // not a ZIP
+    const text=new TextDecoder().decode(buf), t=text.replace(/^\uFEFF/,'').trimStart();
+    let json=null; try{json=JSON.parse(t)}catch(e){}
+    const navGraph=json&&typeof json==='object'&&(json.navGraph||json.sites||json.graphs);
+    if(navGraph||(!json&&/^[\[{]/.test(t))) return loadText(text,handle?{kind:'handle',name:file.name,handle}:{kind:'file',name:file.name});   // (invalid JSON: its error, as before)
+  }
+  importRmf(file.name||'map',buf);
+}
+
+// Open-RMF import (POST /api/map/import-rmf): the server converts the map and reports what it found and what it could
+// not keep (dryRun: nothing changes yet). After a confirmation (it resets the simulation, like any map load), and an
+// optional copy into the server's data/ folder (the map selector then lists it), the converted map is applied with the
+// same import as Open map and the map selector (sendNavGraph), and shown once the server has taken it.
+const RMF={busy:false};
+function importNoteUI(a){
+  const n=S.importNote, box=el('div',null,'inote'+(n.bad?' bad':'')), head=el('div',null,'ihead');
+  head.innerHTML=svg(n.busy?'clock':n.bad?'alert':'check',14); head.append(el('span',n.title));
+  if(!n.busy){const x=ibtn('x','','Close');x.onclick=()=>{S.importNote=null;side()};head.append(x)}
+  box.append(head);
+  if(n.lines&&n.lines.length){
+    const d=el('details'), ul=el('ul'); d.open=!!n.open; d.ontoggle=()=>{n.open=d.open};
+    d.append(el('summary',`${n.lines.length} conversion note${n.lines.length>1?'s':''}`)); for(const l of n.lines) ul.append(el('li',l)); d.append(ul); box.append(d);
+  }
+  a.append(box);
+}
+async function importRmf(name,buf){
+  if(RMF.busy||MAPS.busy||S.saving||S.applying) return;
+  const post=q=>fetch('api/map/import-rmf?'+new URLSearchParams({filename:name,...q}),{method:'POST',headers:{'Content-Type':'application/octet-stream'},body:buf})
+    .then(r=>r.json()).catch(()=>({success:false,failureCode:0,failureMessage:'The simulator server converts Open-RMF maps, and it cannot be reached (open the page from the server: npm start).'}));
+  const done=(note,err)=>{RMF.busy=false;S.importNote=note;if(err){S.error=err;setPanel(true)}side();draw()};
+  RMF.busy=true; S.error=''; S.importNote={title:`Reading ${name} as an Open-RMF map…`,busy:true}; side();
+  let graph=null, res=await post({dryRun:1});
+  if(!res.success) return done(res.data&&res.data.warnings&&res.data.warnings.length?{title:'Conversion notes',lines:res.data.warnings,bad:true,open:true}:null,`Cannot open ${name}: ${res.failureMessage}`);
+  const gs=res.data.report.graphs;
+  if(gs.length>1){   // one nav graph per fleet in Open-RMF: they are not mixed
+    const pick=prompt(`${name} has ${gs.length} nav graphs: ${gs.map(g=>`${g.graph} (${g.lanes} lanes)`).join(', ')}. Which one should robots use?`,String(res.data.report.graph));
+    if(pick===null) return done(null);
+    if(pick.trim()!==String(res.data.report.graph)){graph=pick.trim();res=await post({dryRun:1,graph});if(!res.success) return done(null,`Cannot open ${name}: ${res.failureMessage}`)}
+  }
+  const {report,warnings,map}=res.data, ls=report.levels.map(l=>`• ${l.name}: ${l.nodes} waypoints, ${l.links} links, ${l.pois} places, ${l.chargers} charging${l.floorPlan?`, floor plan ${l.floorPlan.width} × ${l.floorPlan.height} px at ${l.floorPlan.resolution} m/px`:', no floor plan'}`);
+  const msg=`Import the Open-RMF map "${report.building}" from ${name}?\n\n${ls.join('\n')}\n`+(report.lifts.length?`• Lifts: ${report.lifts.map(l=>`${l.name} (${l.levels.join(', ')})`).join(', ')}\n`:'')
+    +`• Coordinates: ${report.coordinates}\n`+(warnings.length?`\n${warnings.length} note${warnings.length>1?'s':''} (shown in the left panel after the import):\n${warnings.slice(0,6).map(w=>'- '+(w.length>160?w.slice(0,157)+'…':w)).join('\n')}${warnings.length>6?'\n…':''}\n`:'')
+    +`\nThis starts a fresh simulation: every robot, job and obstacle is removed.`+(dirty()?`\nYour unsaved edits to ${S.src.name} will be lost.`:'');
+  if(!confirm(msg)) return done(null);
+  const saveName=String(report.building||name.replace(/\.[^.]*$/,'')).replace(/[^\w .()-]+/g,'_').slice(0,80)+'_rmf.json', exists=(MAPS.list||[]).some(m=>m.name===saveName);
+  let src={kind:'file',name:saveName}, saveNote='';
+  if(MAPS.list&&confirm(`Also save the converted map in the server's data folder as "${saveName}", so the map selector lists it?`+(exists?`\n\nThere is already a map with that name: it will be replaced.`:''))){
+    S.importNote={title:`Saving ${saveName}…`,busy:true}; side();
+    const sv=await post({dryRun:1,saveAs:saveName,overwrite:1,...(graph!=null?{graph}:{})});
+    if(sv.success) src={kind:'server',name:saveName}; else saveNote=`Not saved to the data folder: ${sv.failureMessage}`;
+  }
+  S.importNote={title:`Applying ${report.building} to the simulator…`,busy:true}; side();
+  const text=JSON.stringify(map), ap=await sendNavGraph(text);
+  if(!ap.success) return done(null,`The simulator did not take the converted map: ${ap.failureMessage}${ap.failureCode!=null?` [${ap.failureCode}]`:''}. It still uses the map it had.`);
+  RMF.busy=false; showMapText(text,src);
+  S.applied='loaded on the simulator at '+new Date().toLocaleTimeString();
+  S.importNote={title:`Imported ${report.building} from Open-RMF${src.kind==='server'?`, saved as ${saveName}`:''}`,lines:[...(saveNote?[saveNote]:[]),...warnings],bad:!!saveNote};
+  if(src.kind==='server') refreshMaps();
+  side(); draw();
+}
 
 function dirty(){return S.levels.length>0&&(orderChanged()||S.levels.some(editedLevel))}
 function saveState(){
@@ -2067,7 +2134,7 @@ const fi=$('#file');
 $('#open').onclick=$('#open2').onclick=async()=>{
   if(!window.showOpenFilePicker) return fi.click();
   try{
-    const [h]=await showOpenFilePicker({types:[{description:'Nav graph JSON',accept:{'application/json':['.json']}}]});
+    const [h]=await showOpenFilePicker({types:[{description:'Map: nav graph JSON, or Open-RMF (ZIP or building YAML)',accept:{'application/json':['.json'],'application/zip':['.zip'],'application/x-yaml':['.yaml','.yml']}}]});
     load(await h.getFile(),h);
   }catch(err){if(err.name!=='AbortError'){S.error=err.message;side()}}
 };

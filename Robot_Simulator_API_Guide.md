@@ -313,6 +313,7 @@ Version 19's Map Selector uses existing Socket.IO `map:list` **plus** HTTP file 
 | HTTP method / path | Request | What it does | Response |
 |---|---|---|---|
 | `POST /api/map/import` | JSON body containing a valid NavGraph (limit 50 MB) | Parse and **apply** NavGraph to backend; clears robots/tasks and resets map-dependent state. | Standard `{ success, data }` or 400 + failure object. |
+| `POST /api/map/import-rmf` | The Open-RMF file as the raw body (ZIP with `.building.yaml` + PNG floor plans, a `.building.yaml`, the same as JSON, or a generated nav graph; limit 60 MB). Query: `dryRun=1`, `saveAs=<name>.json` (+ `overwrite=1`), `graph=<n>`, `filename=` | Convert into a NavGraph and check it **before** anything changes. With `dryRun=1` nothing changes and the converted map is returned; otherwise it is **applied** like `POST /api/map/import` (same reset). `saveAs` writes the converted map to `data/` so `map:list` lists it. One-way lanes, lanes to missing or malformed vertices, and maps without a known scale are refused. | `{ success, data: { applied, savedAs, warnings, report, map? } }`, or 400 + failure object with `data.warnings`. |
 | `GET /api/default` | None | Find a default normal `.json` file inside `data/`. | `{ file: 'filename.json' }` or a 404 failure. |
 | `GET /:name` | URL-encoded allowed `.json` filename | Retrieve the raw JSON file from `data/`. | File contents. |
 | `PUT /:name` | Raw JSON text body; filename must end `_edited.json` (limit 50 MB) | **Save** edited map to disk; does **not** apply it to running simulation. | `{ success: true }` or an error. |
@@ -341,6 +342,18 @@ console.log(await importReply.json());
 ```
 
 **Save ≠ Apply:** `PUT /:name` writes a file; `POST /api/map/import` replaces the active backend map. In the UI, confirm before switching because existing robot/job state will be reset. The HTTP map import is also included in the backend API trace logs.
+
+**Open-RMF maps:** the same robot APIs work on a converted map; there are no `rmf:*` commands. Example:
+
+```js
+const zip = fs.readFileSync('CGH_rmf.zip');
+const preview = await (await fetch(`${BASE}/api/map/import-rmf?dryRun=1&filename=CGH_rmf.zip`, { method: 'POST', body: zip })).json();
+console.log(preview.data.report.levels, preview.data.warnings);   // nothing has changed yet
+const applied = await (await fetch(`${BASE}/api/map/import-rmf?saveAs=CGH_rmf.json&overwrite=1`, { method: 'POST', body: zip })).json();
+console.log(applied.success, applied.data.savedAs);   // now active (robots and jobs reset), and listed by map:list
+```
+
+See the README's *Open-RMF maps* section for what is converted and what is not.
 
 **Filename rule:** the server accepts filenames made from letters, digits, underscore, space, period, parentheses and hyphen, ending in `.json`. The save endpoint requires `_edited.json` specifically.
 

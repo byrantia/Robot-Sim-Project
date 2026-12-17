@@ -4,6 +4,7 @@ const { Server } = require('socket.io');
 const { CODES, ok, fail } = require('./src/protocol');
 const { Engine } = require('./src/engine');
 const { parseNavGraph } = require('./src/navgraph');
+const { convertRmf, RmfError } = require('./src/importers/rmf');
 const { Simulation } = require('./src/simulation');
 const { terminalLog } = require('./src/terminal-log');
 
@@ -51,6 +52,44 @@ app.post('/api/map/import', (req, res, next) => { req.traceAt = new Date().toISO
   trace({ id: null, name: 'HTTP' }, 'POST /api/map/import', { bytes: Number(req.headers['content-length']) || null }, reply, req.traceAt, req.traceT0);
 });
 
+// Open-RMF maps: a ZIP with the building map (.building.yaml) and its floor-plan images, a .building.yaml alone, the
+// same as JSON, or a generated RMF nav graph. The map is converted into the simulator's own nav graph
+// (src/importers/rmf.js) and checked before anything changes; then it is loaded like any other map (the same reset).
+// ?dryRun=1: convert only (the reply holds the converted map, for the dashboard to show and confirm first).
+// ?saveAs=<name>.json: also write the converted map to data/ (then map:list lists it; ?overwrite=1 replaces a file).
+// ?graph=<n>: which of several RMF nav graphs (graph_idx) to import. ?filename=: the upload's name, for messages.
+const RMF_LIMIT = 60 * 1024 * 1024;
+const stampTrace = (event) => (req, res, next) => { req.traceEvent = event; req.traceAt = new Date().toISOString(); req.traceT0 = process.hrtime.bigint(); next(); };
+function saveConverted(name, map, overwrite) {
+  const err = (m) => Object.assign(new Error(m), { code: 'RMF_SAVE' });
+  if (!NAME.test(name) || path.basename(name) !== name) throw err(`"${name}" is not a valid map file name (letters, digits, spaces, . ( ) - and _, ending in .json).`);
+  const file = path.join(DATA, name);
+  if (fs.existsSync(file) && !overwrite) throw err(`data/${name} already exists. Choose another name, or replace it (overwrite=1).`);
+  fs.writeFileSync(file + '.tmp', JSON.stringify(map)); fs.renameSync(file + '.tmp', file);
+  return name;
+}
+app.post('/api/map/import-rmf', stampTrace('POST /api/map/import-rmf'), express.raw({ type: () => true, limit: RMF_LIMIT }), (req, res) => {
+  const q = req.query, flag = (v) => v === '1' || v === 'true', dry = flag(q.dryRun);
+  const filename = typeof q.filename === 'string' ? q.filename.slice(0, 200) : undefined;
+  let reply;
+  try {
+    if (!Buffer.isBuffer(req.body) || !req.body.length) throw new RmfError('Send the map file as the request body.');
+    const { map, warnings, report } = convertRmf(req.body, { filename, graph: q.graph });
+    const nav = parseNavGraph(map);   // checked again exactly as a JSON import would be
+    const savedAs = q.saveAs ? saveConverted(String(q.saveAs), map, flag(q.overwrite)) : null;
+    if (!dry) engine.setNav(nav);
+    reply = ok({ ...(dry ? {} : nav.summary()), applied: !dry, savedAs, warnings, report, ...(dry ? { map } : {}) });
+    res.json(reply);
+  } catch (e) {
+    if (!(e instanceof RmfError) && e.code !== 'RMF_SAVE') log.http(`map    rmf import failed: ${e.message}`);
+    reply = fail(CODES.INVALID, e.message);
+    if (e.warnings && e.warnings.length) reply.data = { warnings: e.warnings };
+    res.status(400).json(reply);
+  }
+  const shown = reply.data && reply.data.map ? { ...reply, data: { ...reply.data, map: '[the converted map]' } } : reply;
+  trace({ id: null, name: 'HTTP' }, 'POST /api/map/import-rmf', { bytes: req.body && req.body.length || 0, filename, dryRun: dry, saveAs: q.saveAs || undefined, graph: q.graph }, shown, req.traceAt, req.traceT0);
+});
+
 // ---- helpers for the dashboard's own load and Save (kept so its Save button keeps working)
 const NAME = /^[\w .()-]+\.json$/, EDITED = /^[\w .()-]+_edited\.json$/;
 app.get('/api/default', (req, res) => {
@@ -70,7 +109,7 @@ app.put('/:name', express.text({ type: () => true, limit: '50mb' }), (req, res) 
 app.use((err, req, res, next) => {
   const reply = fail(CODES.INVALID, err.message);
   res.status(err.status || 500).json(reply);
-  if (req.traceT0) trace({ id: null, name: 'HTTP' }, 'POST /api/map/import', { bytes: Number(req.headers['content-length']) || null }, reply, req.traceAt, req.traceT0);   // e.g. not JSON
+  if (req.traceT0) trace({ id: null, name: 'HTTP' }, req.traceEvent || 'POST /api/map/import', { bytes: Number(req.headers['content-length']) || null }, reply, req.traceAt, req.traceT0);   // e.g. not JSON
 });
 
 // ---- Socket.IO: command events (each answered with a reply) and live events
