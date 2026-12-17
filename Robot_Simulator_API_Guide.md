@@ -1,12 +1,12 @@
-# Generalised Robot Simulator — API Connection & Reference Guide
+# Generalised Robot Simulator — API Connection & Reference Guide (Version 21)
 
 **Project:** Autovex generalised robot simulator  
-**Verified source:** (`server.js`, `src/engine.js`, `src/protocol.js`, `public/api.js`)  
-**Reference updated:** 16 December 2026  
-**Scope:** 33 implemented Socket.IO command events; 2 monitoring subscription commands; 1 monitoring event stream; 9 general live event types; HTTP map endpoints.  
+**Verified source:** Version 21 (`server.js`, `src/engine.js`, `src/navgraph.js`, `src/protocol.js`, `src/importers/rmf.js`, `src/importers/yaml.js`, `src/importers/zip.js`, `public/api.js`, `public/index.html`)  
+**Reference updated:** 17 December 2026  
+**Scope:** 33 implemented Socket.IO robot/simulation command events; 2 tracing subscription commands; 1 trace event stream; 9 other live event types; HTTP NavGraph and Open-RMF import endpoints.  
 **Purpose:** How an external program connects, what to send to each API, what it does, and what it returns.
 
-> **Important:** This document describes the project's **generalised simulator API**
+> **Important:** This documents the project's own **generalised simulator API**. Importing an Open-RMF map does **not** mean the simulator is using Open-RMF's planner, traffic scheduler, ROS 2, or fleet adapters.
 
 ---
 
@@ -18,7 +18,7 @@
 - Start the simulator in its project directory with `npm install` followed by `npm start`.
 - The default Socket.IO / dashboard address is **`http://localhost:3000`**. By default the server binds to `127.0.0.1` (localhost).
 - For an external JavaScript client, install **`socket.io-client`** in that client's project if it is not already available. In the simulator project, `npm install` includes it as a development dependency.
-- Navigation requires a NavGraph to be imported first. The dashboard's Open Map / Map Selector / Apply Map controls can import it, or use `POST /api/map/import`.
+- Navigation requires a map to be imported first. Use **Open Map** for Robohub NavGraph JSON or supported Open-RMF ZIP/YAML/JSON. The dashboard converts RMF to NavGraph automatically, or external clients can call `POST /api/map/import-rmf`. Saved converted maps can be selected through the Map Selector.
 
 ### Smallest working external client
 
@@ -71,7 +71,7 @@ Every implemented **Socket.IO command** returns an acknowledgement. Always check
 
 ### Recommended order for a first navigation test
 
-1. Call `map:list` to see which JSON maps exist, then load a map via the dashboard or HTTP import.
+1. Load a Robohub JSON or supported Open-RMF map using Open Map; or call the relevant HTTP import endpoint. `map:list` lists **saved JSON maps**, including converted RMF maps saved to `data/`, but does not list arbitrary ZIP uploads or activate a map.
 2. Call `map:get` and `location:list` to check the active map and available POIs.
 3. Create a robot with `robot:create`, or find an existing ID with `robot:list`.
 4. Call `robot:goto` using a POI's `name` and, preferably, its `level`.
@@ -212,7 +212,7 @@ await api('teleop:set', { enabled: false });
 
 `robot:move` accepts only `forward`, `backward`, `rotate` and `stop`. Forward/backward distances must be positive numbers in metres. Rotation angle must be nonzero degrees; negative turns right. Teleop is simulator-wide, not per-robot. While Teleop is OFF, `robot:move` is rejected with `1008`. Starting a job uses autonomous navigation instead and does not require Teleop.
 
-**Known Version 19 issue:** after `robot:stop` pauses a manual move, a new `robot:move` forward/backward/rotate can override that paused move without calling `robot:start`. This is a confirmed backend pause-state bug to fix; this guide records actual behaviour, not the desired behaviour.
+**Known Version 21 issue (confirmed in source audit):** after `robot:stop` pauses a manual move, a new `robot:move` forward/backward/rotate can override that paused move without calling `robot:start`. This is a confirmed backend pause-state bug to fix; this guide records actual behaviour, not the desired behaviour.
 
 ### Pause versus cancel versus emergency stop
 
@@ -306,56 +306,140 @@ Dashboard refresh and active map replacement are intentionally designed to reset
 
 ---
 
-## 4. Map files and HTTP endpoints (separate from Socket.IO)
+## 4. Map import: Robohub JSON and Open-RMF (HTTP, separate from Socket.IO)
 
-Version 19's Map Selector uses existing Socket.IO `map:list` **plus** HTTP file retrieval and import. The server exposes these HTTP routes:
+**Version 21 supports two map-import workflows and one internal navigation representation.** Once imported, `robot:goto`, `task:assign`, `robot:navigate`, `robot:move`, `map:get` and `location:list` behave the same regardless of the source map type.
 
-| HTTP method / path | Request | What it does | Response |
-|---|---|---|---|
-| `POST /api/map/import` | JSON body containing a valid NavGraph (limit 50 MB) | Parse and **apply** NavGraph to backend; clears robots/tasks and resets map-dependent state. | Standard `{ success, data }` or 400 + failure object. |
-| `POST /api/map/import-rmf` | The Open-RMF file as the raw body (ZIP with `.building.yaml` + PNG floor plans, a `.building.yaml`, the same as JSON, or a generated nav graph; limit 60 MB). Query: `dryRun=1`, `saveAs=<name>.json` (+ `overwrite=1`), `graph=<n>`, `filename=` | Convert into a NavGraph and check it **before** anything changes. With `dryRun=1` nothing changes and the converted map is returned; otherwise it is **applied** like `POST /api/map/import` (same reset). `saveAs` writes the converted map to `data/` so `map:list` lists it. One-way lanes, lanes to missing or malformed vertices, and maps without a known scale are refused. | `{ success, data: { applied, savedAs, warnings, report, map? } }`, or 400 + failure object with `data.warnings`. |
-| `GET /api/default` | None | Find a default normal `.json` file inside `data/`. | `{ file: 'filename.json' }` or a 404 failure. |
-| `GET /:name` | URL-encoded allowed `.json` filename | Retrieve the raw JSON file from `data/`. | File contents. |
-| `PUT /:name` | Raw JSON text body; filename must end `_edited.json` (limit 50 MB) | **Save** edited map to disk; does **not** apply it to running simulation. | `{ success: true }` or an error. |
+| Feature | Robohub NavGraph JSON | Supported Open-RMF map |
+|---|---|---|
+| Uploaded file | `.json` (plain NavGraph, `{ navGraph }`, or a `sites` backup) | ZIP containing building YAML and images; standalone building YAML; compatible RMF building JSON or generated RMF nav graph |
+| Source navigation data | `graphs` → nodes with `pose`, `branches` and `locationName` | `levels`, `vertices`, `lanes`, `graph_idx`, lift and map metadata |
+| Server conversion | Directly parsed with `parseNavGraph()` | `convertRmf()` transforms RMF data into a compatible NavGraph; then `parseNavGraph()` validates it |
+| Floor-plan background | Existing NavGraph overlays | Extracted from ZIP and embedded as overlays if a compatible PNG and alignment are available |
+| HTTP import | `POST /api/map/import` | `POST /api/map/import-rmf` |
+| Routing after import | Existing simulator planner and traffic manager | **Exactly the same existing simulator planner and traffic manager** |
 
-**Switching maps with existing interfaces:**
+**Important distinction:** This is **RMF map compatibility**, not execution of the actual Open-RMF path planner or ROS 2 traffic negotiation. No separate `rmf:goto` or `rmf:navigate` API exists.
+
+### 4A. All map-related HTTP endpoints
+
+| HTTP endpoint | Required request | Behaviour / response |
+|---|---|---|
+| `POST /api/map/import` | JSON NavGraph body; limit 50 MB | Validates and applies an existing NavGraph. Replaces the active map and resets robots/tasks. Response: standard `{ success, data: mapSummary }`, or HTTP 400 with a failure envelope. |
+| **`POST /api/map/import-rmf` — new in Version 21** | Raw RMF ZIP, YAML, or supported RMF JSON as request body; limit 60 MB | Converts and validates RMF input. With no `dryRun`, applies it and resets simulation state. Response: `{ success, data: { applied, savedAs, warnings, report, map? } }`, or HTTP 400 with `failureCode: 1001`. |
+| `GET /api/default` | None | Returns a default normal JSON filename from `data/`: `{ file }`. |
+| `GET /:name` | URL-encoded valid `.json` filename | Retrieves a JSON map saved under `data/`. |
+| `PUT /:name` | Raw JSON text; filename must end `_edited.json`; limit 50 MB | **Saves** edited JSON to disk but **does not apply** it to the current simulator. |
+
+**RMF HTTP query parameters** (for `POST /api/map/import-rmf`):
+
+| Query | Required? | What it does |
+|---|---|---|
+| `filename=CGH_rmf.zip` | No | Labels the uploaded file for diagnostics. Map detection uses file **contents**, not just the name. |
+| `dryRun=1` | No | Convert and validate; **do not apply** the converted map. The response includes `data.map` so the frontend can preview it. |
+| `saveAs=CGH_rmf.json` | No | Writes the converted JSON map to `data/`, making it visible via `map:list`. |
+| `overwrite=1` | No | Permits `saveAs` to replace a saved map with the same filename. Without this, an existing file causes an error. |
+| `graph=0` | No | Selects one RMF navigation graph (`graph_idx`) if the source contains several. The default is generally graph 0. |
+
+**Important `dryRun` clarification:** `dryRun=1` means **do not apply** the map to the active simulation. If `saveAs` is also provided, Version 21 **still writes the converted JSON to disk**. For a true no-side-effects preview, omit `saveAs`.
+
+### 4B. Import a Robohub NavGraph JSON
 
 ```js
 const BASE = 'http://localhost:3000';
+const fs = require('node:fs');
+const jsonText = fs.readFileSync('SJH.json', 'utf8'); // use your real file name
+
+const response = await fetch(`${BASE}/api/map/import`, {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: jsonText
+});
+const result = await response.json();
+if (!result.success) throw new Error(result.failureMessage);
+console.log('Loaded levels:', result.data.levels.map(l => l.name));
+```
+
+This directly loads the NavGraph. It does not need RMF conversion.
+
+### 4C. Import an Open-RMF ZIP directly
+
+The browser **Open Map** button detects supported RMF inputs, previews the conversion, asks for confirmation, and applies the resulting NavGraph. It optionally saves a converted copy in `data/` for the Map Selector.
+
+An external Node.js program can do the same:
+
+```js
+// Node.js 18+. Put this inside an async function or use an async main().
+const fs = require('node:fs');
+const BASE = 'http://localhost:3000';
+const zip = fs.readFileSync('CGH_rmf.zip'); // or test_rmf.zip
+
+// Step 1: Preview without applying or saving anything.
+const previewResponse = await fetch(
+  `${BASE}/api/map/import-rmf?dryRun=1&filename=CGH_rmf.zip`,
+  { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: zip }
+);
+const preview = await previewResponse.json();
+if (!preview.success) throw new Error(preview.failureMessage);
+console.log('Building:', preview.data.report.building);
+console.log('Levels:', preview.data.report.levels);
+console.log('Warnings:', preview.data.warnings);
+console.log('Applied?', preview.data.applied); // false
+
+// Step 2: Apply to the active simulator and save reusable JSON to data/.
+// WARNING: application resets existing robots and tasks.
+const applyResponse = await fetch(
+  `${BASE}/api/map/import-rmf?filename=CGH_rmf.zip&saveAs=CGH_rmf.json&overwrite=1`,
+  { method: 'POST', headers: { 'Content-Type': 'application/octet-stream' }, body: zip }
+);
+const applied = await applyResponse.json();
+if (!applied.success) throw new Error(applied.failureMessage);
+console.log('Applied:', applied.data.applied);
+console.log('Saved file:', applied.data.savedAs);
+```
+
+`dryRun=1` returns the converted `data.map`; a successful normal import returns `report`, `warnings`, `applied`, and `savedAs` (if requested), plus active map-summary fields. Errors are reported using the same API failure format, generally HTTP 400 with failure code `1001`.
+
+### 4D. What the RMF importer converts
+
+| RMF source information | How Version 21 handles it |
+|---|---|
+| Building levels and coordinates | Converts `reference_image` coordinates using documented calibration, or uses `cartesian_meters` directly; refuses unknown essential scale rather than guessing. |
+| Navigation vertices and lanes | Turns valid vertices into NavGraph nodes and supported lane connections into NavGraph branches. |
+| Multiple RMF graphs | Converts one chosen `graph_idx` at a time; does not mix fleet graphs. |
+| Named waypoints | Exposes recognised destinations through `location:list`. |
+| Charging waypoints | Preserves supported charger information for simulator charging behaviour. |
+| Lifts | Converts supported lift stops and floor connections; cannot invent a second floor where the source has only one. |
+| Floor-plan PNGs | Embeds supported images in NavGraph overlays with the map transform so the background can be displayed. |
+| Conversion warnings | Returns `warnings` and `report` for the frontend and test scripts to inspect. |
+
+**Known RMF limitations:** One-way lanes are rejected unless a safe equivalent two-way representation exists. Unsupported or unrepresentable features such as lane speed limits, orientation constraints, certain door/door-lift interactions, mutex groups, unsupported geographic coordinates, and Open-RMF scheduling/task dispatch are not simulated as full RMF behaviour. Missing or incompatible floor-plan images can cause a warning and a map without a background; invalid navigation geometry can cause import rejection. Consult `README.md` for the complete limitation list.
+
+### 4E. Switch among maps already saved on the server
+
+`map:list` is a Socket.IO call that lists **JSON files in `data/`**, including converted RMF maps saved using `saveAs`. It does not itself switch maps, and it does not list ZIPs simply because they were uploaded.
+
+```js
 const maps = await api('map:list');
 if (!maps.success) throw new Error(maps.failureMessage);
-
-const filename = maps.data.maps[0]?.name; // choose the desired filename in a real app
+const filename = maps.data.maps[0]?.name; // select the desired saved JSON
 if (!filename) throw new Error('No maps in data/');
 
 const fileReply = await fetch(`${BASE}/${encodeURIComponent(filename)}`);
 if (!fileReply.ok) throw new Error('Could not read ' + filename);
 const navGraph = await fileReply.json();
 
-// Warning: this applies a new map and resets existing robots/tasks.
-const importReply = await fetch(`${BASE}/api/map/import`, {
+const imported = await fetch(`${BASE}/api/map/import`, {
   method: 'POST',
   headers: { 'Content-Type': 'application/json' },
   body: JSON.stringify(navGraph)
-});
-console.log(await importReply.json());
+}).then(r => r.json());
+if (!imported.success) throw new Error(imported.failureMessage);
 ```
 
-**Save ≠ Apply:** `PUT /:name` writes a file; `POST /api/map/import` replaces the active backend map. In the UI, confirm before switching because existing robot/job state will be reset. The HTTP map import is also included in the backend API trace logs.
+**Save is not Apply.** `PUT /:name` only saves edited JSON. Importing or applying a new map intentionally resets the simulation. Neither operation saves/restores robots and tasks as persistent snapshots.
 
-**Open-RMF maps:** the same robot APIs work on a converted map; there are no `rmf:*` commands. Example:
-
-```js
-const zip = fs.readFileSync('CGH_rmf.zip');
-const preview = await (await fetch(`${BASE}/api/map/import-rmf?dryRun=1&filename=CGH_rmf.zip`, { method: 'POST', body: zip })).json();
-console.log(preview.data.report.levels, preview.data.warnings);   // nothing has changed yet
-const applied = await (await fetch(`${BASE}/api/map/import-rmf?saveAs=CGH_rmf.json&overwrite=1`, { method: 'POST', body: zip })).json();
-console.log(applied.success, applied.data.savedAs);   // now active (robots and jobs reset), and listed by map:list
-```
-
-See the README's *Open-RMF maps* section for what is converted and what is not.
-
-**Filename rule:** the server accepts filenames made from letters, digits, underscore, space, period, parentheses and hyphen, ending in `.json`. The save endpoint requires `_edited.json` specifically.
+**Filename rules:** Saved map names may contain letters, digits, `_`, spaces, `.`, `(`, `)`, and `-`, and must end in `.json`. Only the editor's `PUT /:name` route specifically requires `_edited.json`.
 
 ---
 
@@ -382,9 +466,9 @@ if (sub.success) console.log('Historical events:', sub.data.history.length);
 // Later: await api('api:trace:unsubscribe');
 ```
 
-Trace records include frontend and external clients and (for imports) HTTP map operations. Subscribe/unsubscribe themselves are excluded from traces to avoid recursive monitoring. Secret-looking fields are masked, but **subscriptions currently have no access control**: keep this development server on localhost or a trusted network. The dashboard's Faults Network/API Console can display these traces.
+Trace records include frontend and external clients and (for imports) HTTP map operations. Subscribe/unsubscribe themselves are excluded from traces to avoid recursive monitoring. Secret-looking fields are masked, but **subscriptions currently have no access control**: keep this development server on localhost or a trusted network. The dashboard's Network/API Console under Faults can display these traces.
 
-The included Version 19 test file is `test_api/api_trace_test_34_35_36.js`. No update to the original 33 robot-control test scripts is necessary to use tracing.
+The included Version 21 tracing test file is `test_api/api_trace_test_34_35_36.js`. No update to the original 33 robot-control test scripts is necessary to use tracing.
 
 ---
 
@@ -459,6 +543,17 @@ These handlers explicitly return failure code **`1006`** rather than performing 
 - `robot:return-to-dock` — not built; use `robot:goto` to a valid charging POI if appropriate.
 - `test:list`, `test:run`, `test:get` — not built and outside the approved Version 1 testing scope.
 
+---
 
+## 9. Version 21 compatibility and verification
 
+- The existing **33 robot-control/simulation Socket.IO command event contracts are unchanged** compared with Version 19; no RMF-specific robot command was added.
+- The separate tracing controls remain `api:trace:subscribe`, `api:trace:unsubscribe`, and the server-to-client stream `api:trace`.
+- **New HTTP endpoint:** `POST /api/map/import-rmf`. It is not a Socket.IO event, so existing `test_api` robot-control scripts do not need changing to use RMF maps.
+- For `robot:goto` and `task:assign` on an RMF-derived map, use exact destination names from `location:list`, not SJH-only names such as `L5A DLDO`.
+- The importer has automated fixtures for both `CGH_rmf.zip` and `test_rmf.zip`; the Version 21 RMF converter test file (`test/rmf-import.test.js`) passed **10/10** in a direct run for this guide update.
+- Running `node --test test/*.test.js` in this environment reported **160 passed and 4 unable to start** because server-integration dependencies were not installed in the extracted copy. Run `npm install && npm test` locally for the complete suite. The four blocked tests should **not** be reported as application failures without running them with dependencies.
+- Known paused-manual-Teleop issue remains documented in §3; this is separate from RMF import.
+
+**RMF map compatibility does not mean Open-RMF route planning.** Both map formats still use the simulator's existing route planner, simulated lift motion and multi-robot traffic manager; ROS 2 / RMF traffic negotiation is not integrated.
 
